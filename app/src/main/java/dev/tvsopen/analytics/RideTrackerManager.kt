@@ -3,7 +3,9 @@ package dev.tvsopen.analytics
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,8 +33,11 @@ class RideTrackerManager(
     private var lastGpsMs: Long = 0L
     private var lastGpsLoc: Pair<Double, Double>? = null
     private var zeroSpeedSinceMs: Long? = null
-    private var movingSec: Int = 0
-    private var idleSec: Int = 0
+    private var movingMs: Long = 0L
+    private var idleMs: Long = 0L
+    @Volatile
+    private var liveLocation: Location? = null
+    private var gpsListener: LocationListener? = null
 
     private val sampler = BehaviorSampler()
     private val pendingWaypoints = mutableListOf<RideWaypointEntity>()
@@ -57,21 +62,22 @@ class RideTrackerManager(
                 lastOdoKm = odometerKm
                 lastSampleMs = nowMs
                 zeroSpeedSinceMs = null
-                movingSec = 0
-                idleSec = 0
+                movingMs = 0L
+                idleMs = 0L
                 pendingWaypoints.clear()
+                startGpsUpdates()
             } else {
                 return null
             }
         }
 
         lastOdoKm = max(lastOdoKm, odometerKm)
-        val dtSec = ((nowMs - lastSampleMs) / 1000L).toInt().coerceIn(0, 10)
+        val dtMs = (nowMs - lastSampleMs).coerceIn(0L, 10_000L)
         if (speedKmh > 1f) {
-            movingSec += max(1, dtSec)
+            movingMs += dtMs
             zeroSpeedSinceMs = null
         } else {
-            idleSec += max(1, dtSec)
+            idleMs += dtMs
             if (zeroSpeedSinceMs == null) zeroSpeedSinceMs = nowMs
         }
         lastSampleMs = nowMs
@@ -104,7 +110,7 @@ class RideTrackerManager(
         } else {
             val c = ctx ?: return
             val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-            val loc: Location = try {
+            val loc: Location = liveLocation ?: try {
                 lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                     ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
                     ?: return
@@ -137,6 +143,7 @@ class RideTrackerManager(
     fun finalizeRide(avgMileageKmL: Float = 48.0f, nowMs: Long = System.currentTimeMillis()): RideSessionEntity? {
         val startMs = activeRideStartMs ?: return null
         activeRideStartMs = null
+        stopGpsUpdates()
 
         val snap = sampler.snapshot()
         val durationSec = max(1, ((nowMs - startMs) / 1000L).toInt())
@@ -150,8 +157,8 @@ class RideTrackerManager(
             startTimeMs = startMs,
             endTimeMs = nowMs,
             durationSec = durationSec,
-            movingSec = movingSec,
-            idleSec = idleSec,
+            movingSec = (movingMs / 1000L).toInt(),
+            idleSec = (idleMs / 1000L).toInt(),
             isgActiveSec = snap.isgActiveSec,
             distanceKm = distKm,
             startOdometerKm = startOdoKm,
@@ -181,5 +188,34 @@ class RideTrackerManager(
             }
         }
         return entity
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startGpsUpdates() {
+        val c = ctx ?: return
+        if (gpsListener != null) return
+        val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val listener = LocationListener { loc -> liveLocation = loc }
+        gpsListener = listener
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 5f, listener, Looper.getMainLooper())
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 10f, listener, Looper.getMainLooper())
+            }
+        } catch (_: SecurityException) {
+            gpsListener = null
+        } catch (_: Exception) {
+            gpsListener = null
+        }
+    }
+
+    private fun stopGpsUpdates() {
+        val c = ctx ?: return
+        val listener = gpsListener ?: return
+        gpsListener = null
+        val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        runCatching { lm.removeUpdates(listener) }
     }
 }

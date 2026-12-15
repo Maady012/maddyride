@@ -108,4 +108,20 @@ class LiveTelemetryToAnalyticsTest {
 
         db.close()
     }
+
+    @Test
+    fun tenHzBleFramesDoNotInflateMovingOrIdleSeconds() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val tracker = RideTrackerManager(ctx, null, this)
+        // 100 frames at 100ms (10 Hz) = 10 seconds total (8s moving, 2s idle)
+        for (i in 0 until 100) {
+            val spd = if (i < 80) 30f else 0f
+            tracker.onTelemetryTick(true, spd, 100.0f + i * 0.001f, nowMs = 1_000L + i * 100L)
+        }
+        val session = tracker.onTelemetryTick(false, 0f, 100.1f, nowMs = 11_000L)
+        assertNotNull(session)
+        assertEquals(10, session!!.durationSec)
+        assertTrue(session.movingSec in 7..9)
+        assertTrue(session.idleSec in 1..3)
+    }
 }
