@@ -45,6 +45,13 @@ import dev.tvsopen.ui.MapNavScreen
 import dev.tvsopen.ui.MoreScreen
 import dev.tvsopen.ui.NavAppPicker
 import dev.tvsopen.ui.OverviewScreen
+import dev.tvsopen.analytics.AnalyticsScreen
+import dev.tvsopen.analytics.CloudSyncManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.filled.LocalGasStation
 import dev.tvsopen.ui.ScanScreen
 import dev.tvsopen.ui.theme.TVSRideTheme
 import dev.tvsopen.ui.theme.ThemePrefs
@@ -54,6 +61,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
     MORE("More", Icons.Filled.MoreHoriz),
     OVERVIEW("Overview", Icons.Filled.Speed),
+    ANALYTICS("Analytics", Icons.Filled.LocalGasStation),
     LOG("Log", Icons.AutoMirrored.Filled.Article),
 }
 
@@ -141,6 +149,18 @@ internal fun AppRoot(
     // its click handler, so keying on the toggle too sent it twice.
     // Navigation mirroring needs no replay here: RideService reads its pref
     // on CONNECTED.
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                CloudSyncManager.onAppForeground(ctx)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(connection.state) {
         actions.onConnectionState(connection.state)
     }
@@ -215,6 +235,7 @@ internal fun AppRoot(
                             onRequestCallerIdPermissions = actions.onRequestCallerIdPermissions,
                         )
                         Tab.OVERVIEW -> OverviewScreen()
+                        Tab.ANALYTICS -> AnalyticsScreen()
                         Tab.LOG -> LogScreen()
                     }
                 }

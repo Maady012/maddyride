@@ -9,12 +9,28 @@
 package dev.tvsopen
 
 import android.app.Application
+import dev.tvsopen.analytics.AnalyticsDatabase
+import dev.tvsopen.analytics.CloudSyncManager
+import dev.tvsopen.analytics.AnalyticsCalculator
+import dev.tvsopen.analytics.FuelJumpDetector
+import dev.tvsopen.analytics.RideTrackerManager
+import dev.tvsopen.transport.ConnectionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.session.Session
 import java.io.File
 
 class TvsApp : Application() {
+    companion object {
+        lateinit var fuelDetector: FuelJumpDetector
+            private set
+        lateinit var rideTracker: RideTrackerManager
+            private set
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -29,5 +45,48 @@ class TvsApp : Application() {
         // Restore the riding state so the toggle reflects what survived a
         // restart rather than silently reverting to off.
         Session.setRideMode(RidePrefs.load(this).rideMode)
+        CloudSyncManager.init(this)
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val analyticsDao = AnalyticsDatabase.get(this).dao()
+        fuelDetector = FuelJumpDetector(this, analyticsDao)
+        rideTracker = RideTrackerManager(this, analyticsDao, appScope)
+
+        suspend fun currentAvgMileage(): Float {
+            val refills = analyticsDao.getAllRefillsOnce().sortedBy { it.timestamp }
+            val segs = AnalyticsCalculator.computeSegments(refills)
+            return AnalyticsCalculator.weightedAvgMileage(segs) ?: 48.0f
+        }
+
+        appScope.launch {
+            Session.telemetry.collect { t ->
+                val odo = t.odometerKm ?: return@collect
+                val spd = t.speedKmh ?: return@collect
+                val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
+                val connected = Session.connection.value.state == ConnectionState.CONNECTED
+                rideTracker.onTelemetryTick(
+                    isConnected = connected,
+                    speedKmh = spd.toFloat(),
+                    odometerKm = odo.toFloat(),
+                    isgActive = false,
+                    avgMileageKmL = currentAvgMileage(),
+                    nowMs = nowMs,
+                )
+                val bars = t.fuelBars ?: return@collect
+                fuelDetector.onSampleAndPersist(
+                    currentBars = bars,
+                    currentPct = (bars * FuelJumpDetector.PCT_PER_BAR).coerceIn(0f, 100f),
+                    speedKmh = spd.toFloat(),
+                    odometerKm = odo.toFloat(),
+                    nowMs = nowMs,
+                )
+            }
+        }
+        appScope.launch {
+            Session.connection.collect { conn ->
+                if (conn.state != ConnectionState.CONNECTED && rideTracker.activeRideStartMs != null) {
+                    rideTracker.finalizeRide(avgMileageKmL = currentAvgMileage())
+                }
+            }
+        }
     }
 }

@@ -275,6 +275,22 @@ class RidePrefs private constructor(private val ctx: Context) {
             .apply()
     }
 
+    fun reloadFromDisk() {
+        _rideMode.value = sp.getBoolean(KEY_RIDE_MODE, false)
+        _resumeOnBoot.value = sp.getBoolean(KEY_RESUME_BOOT, false)
+        _navigationMirroring.value = sp.getBoolean(KEY_NAVIGATION_MIRRORING, true)
+        _mirrorPhoneCalls.value = sp.getBoolean(KEY_MIRROR_PHONE_CALLS, true)
+        _homeCardsOverride.value = if (sp.contains(KEY_HOME_CARDS)) {
+            sp.getStringSet(KEY_HOME_CARDS, emptySet())?.toSet() ?: emptySet()
+        } else {
+            null
+        }
+        _autoConnect.value = sp.getBoolean(KEY_AUTO_CONNECT, false)
+        _keepScreenOn.value = sp.getBoolean(KEY_KEEP_SCREEN_ON, false)
+        _riderName.value = sp.getString(KEY_RIDER_NAME, null)
+        _findMyEnabled.value = sp.getBoolean(KEY_FIND_MY_ENABLED, false)
+    }
+
     companion object {
         private const val NAME = "tvsride"
         private const val KEY_RIDE_MODE = "ride_mode"

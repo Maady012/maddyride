@@ -47,6 +47,12 @@ object ThemePrefs {
         }
     }
 
+    fun reload(ctx: Context) {
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+        mode = ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.AUTO
+    }
+
     fun set(ctx: Context, next: ThemeMode) {
         mode = next
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

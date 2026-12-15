@@ -322,7 +322,7 @@ internal class LinkController(
         if (tearingDown || switchingConnection) return
         if (reconnectJob?.isActive == true) return
         if (ReconnectPolicy.isExhausted(reconnectAttempt)) {
-            log.w("giving up after ${ReconnectPolicy.MAX_ATTEMPTS} reconnect attempts")
+            log.w("giving up after ${ReconnectPolicy.MAX_ATTEMPTS} reconnect attempts; waiting on CompanionDeviceService")
             return
         }
         val attempt = reconnectAttempt

@@ -60,8 +60,6 @@ internal fun HomeCardsCard(
     vehicleModel: VehicleModel,
     modifier: Modifier = Modifier,
 ) {
-    // Key on the model: a connection in the background can change it
-    // while More is still composed, and the supported set with it.
     var chosen by remember(vehicleModel) {
         mutableStateOf(
             (prefs.homeCardsOverride?.let { HomeCard.fromKeys(it) }

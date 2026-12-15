@@ -17,6 +17,7 @@ import dev.tvsopen.session.ConnectionSnapshot
 import dev.tvsopen.ui.more.aboutSection
 import dev.tvsopen.ui.more.alertsSection
 import dev.tvsopen.ui.more.appearanceSection
+import dev.tvsopen.ui.more.cloudSyncSection
 import dev.tvsopen.ui.more.connectionSection
 import dev.tvsopen.ui.more.dataExportSection
 import dev.tvsopen.ui.more.keepAliveSection
@@ -63,6 +64,7 @@ fun MoreScreen(
         keepAliveSection(prefs)
         appearanceSection(riderName = riderName, onRiderNameChange = onRiderNameChange)
         ridesSection()
+        cloudSyncSection()
         dataExportSection()
         connectionSection(
             connection = connection,

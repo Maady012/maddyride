@@ -343,6 +343,35 @@ object Session {
 
     fun setRideMode(on: Boolean) { _rideMode.value = on }
 
+    fun publishSimulatedTelemetry(
+        speedKmh: Int,
+        odometerKm: Double,
+        fuelBars: Int,
+        engineRpm: Int = 2500,
+        batteryVoltage: Int = 128,
+        engineTempC: Int = 68,
+        nowMs: Long = System.currentTimeMillis(),
+    ) = synchronized(lock) {
+        _telemetry.update { cur ->
+            cur.copy(
+                speedKmh = speedKmh,
+                odometerKm = odometerKm,
+                fuelBars = fuelBars.coerceIn(0, 8),
+                engineRpm = engineRpm,
+                batteryVoltage = batteryVoltage,
+                engineTempC = engineTempC,
+                lastFrameAt = nowMs,
+                odometerAtConnectKm = cur.odometerAtConnectKm ?: odometerKm,
+            )
+        }
+        trackRideDistance()
+    }
+
+    fun resetSimulatedTelemetry() = synchronized(lock) {
+        _telemetry.value = Telemetry()
+        _connection.value = ConnectionSnapshot()
+    }
+
     fun onParked(info: ParkedInfo) { _parked.value = info }
 
     fun loadParked(context: Context) {
