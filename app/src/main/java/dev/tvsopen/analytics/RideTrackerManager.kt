@@ -40,6 +40,57 @@ class RideTrackerManager(
     private var gpsListener: LocationListener? = null
 
     private val sampler = BehaviorSampler()
+    private var startBattV: Float? = null
+    private var endBattV: Float? = null
+    private var startFuel: Int? = null
+    private var endFuel: Int? = null
+    private var peakTempC: Int? = null
+    private var maxRpm: Int? = null
+    private var throttleSum: Long = 0L
+    private var throttleCount: Int = 0
+    private var bestTimeTo60: Float? = null
+    private var maxTripFM: Int? = null
+    private var lastClusterKmpl: Int? = null
+    private var lastClusterDte: Int? = null
+    private var seenServiceDue: Boolean = false
+    private var seenMilOn: Boolean = false
+    private var lastMilBlink: Int? = null
+    private var seenSideStand: Boolean = false
+
+    fun onClusterTelemetry(t: dev.tvsopen.session.Telemetry) {
+        if (activeRideStartMs == null) return
+        t.batteryVoltage?.let { bv ->
+            val v = bv / 10f
+            if (startBattV == null) startBattV = v
+            endBattV = v
+        }
+        t.fuelBars?.let { fb ->
+            if (startFuel == null) startFuel = fb
+            endFuel = fb
+        }
+        t.engineTempC?.let { tc ->
+            peakTempC = maxOf(peakTempC ?: tc, tc)
+        }
+        t.engineRpm?.let { rpm ->
+            maxRpm = maxOf(maxRpm ?: rpm, rpm)
+        }
+        t.throttlePercent?.let { thr ->
+            throttleSum += thr
+            throttleCount++
+        }
+        t.timeTo60Sec?.let { t60 ->
+            if (t60 > 0.0) bestTimeTo60 = t60.toFloat()
+        }
+        t.tripFMeters?.let { tf ->
+            if (tf > 0) maxTripFM = maxOf(maxTripFM ?: tf, tf)
+        }
+        t.avgEconomyKmpl?.let { lastClusterKmpl = it }
+        t.distanceToEmptyKm?.let { lastClusterDte = it }
+        if (t.serviceDue == true) seenServiceDue = true
+        if (t.milOn == true) seenMilOn = true
+        t.milBlinkCode?.let { if (it > 0) lastMilBlink = it }
+        if (t.sideStandDown == true) seenSideStand = true
+    }
     private val pendingWaypoints = mutableListOf<RideWaypointEntity>()
 
     fun onTelemetryTick(
@@ -64,6 +115,14 @@ class RideTrackerManager(
                 zeroSpeedSinceMs = null
                 movingMs = 0L
                 idleMs = 0L
+                startBattV = null; endBattV = null
+                startFuel = null; endFuel = null
+                peakTempC = null; maxRpm = null
+                throttleSum = 0L; throttleCount = 0
+                bestTimeTo60 = null; maxTripFM = null
+                lastClusterKmpl = null; lastClusterDte = null
+                seenServiceDue = false; seenMilOn = false
+                lastMilBlink = null; seenSideStand = false
                 pendingWaypoints.clear()
                 startGpsUpdates()
             } else {
@@ -173,9 +232,22 @@ class RideTrackerManager(
             ecoScore = snap.ecoScore,
             estimatedFuelLiters = estFuel,
             estimatedCostInr = estCost,
-            startBatteryV = null,
-            endBatteryV = null,
-            peakEngineTempStatus = "—"
+            startBatteryV = startBattV,
+            endBatteryV = endBattV,
+            peakEngineTempStatus = peakTempC?.let { "${it}°C" } ?: "—",
+            startFuelBars = startFuel,
+            endFuelBars = endFuel,
+            peakEngineTempC = peakTempC,
+            maxEngineRpm = maxRpm,
+            avgThrottlePct = if (throttleCount > 0) throttleSum.toFloat() / throttleCount else null,
+            timeTo60Sec = bestTimeTo60,
+            tripFMeters = maxTripFM,
+            clusterAvgKmpl = lastClusterKmpl,
+            clusterDteKm = lastClusterDte,
+            serviceDue = seenServiceDue,
+            milOn = seenMilOn,
+            milBlinkCode = lastMilBlink,
+            sideStandTriggered = seenSideStand,
         )
 
         val wps = pendingWaypoints.toList()

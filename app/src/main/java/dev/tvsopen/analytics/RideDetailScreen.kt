@@ -79,7 +79,7 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
         val rideWithWps = data
         if (rideWithWps == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("Loading ride...", color = TextMuted)
+                Text("Loading r...", color = TextMuted)
             }
             return@Scaffold
         }
@@ -131,6 +131,74 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                         DetailMetricTile(Modifier.weight(1f), "Smooth Accel", "${r.smoothAccelPct.toInt()}%")
                         DetailMetricTile(Modifier.weight(1f), "ISG Idle Saved", "${r.isgActiveSec}s")
                         DetailMetricTile(Modifier.weight(1f), "Harsh Brakes", "${r.harshBrakeCount}")
+                    }
+                }
+            }
+
+            // Full Overview Cluster Snapshot
+            Surface(shape = RoundedCornerShape(16.dp), color = CardBg, border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Cluster Overview Snapshot", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Fuel Bars",
+                            if (r.startFuelBars != null && r.endFuelBars != null) "${r.startFuelBars} → ${r.endFuelBars} / 8" else "—",
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Cluster km/L",
+                            r.clusterAvgKmpl?.let { "$it km/L" } ?: "—",
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "DTE",
+                            r.clusterDteKm?.let { "$it km" } ?: "—",
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Battery",
+                            if (r.startBatteryV != null && r.endBatteryV != null) {
+                                "${String.format(Locale.US, "%.1f", r.startBatteryV)}→${String.format(Locale.US, "%.1f", r.endBatteryV)}V"
+                            } else "—",
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Engine Temp",
+                            r.peakEngineTempC?.let { "${it}°C" } ?: r.peakEngineTempStatus,
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Max RPM",
+                            r.maxEngineRpm?.let { "$it" } ?: "—",
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Avg Throttle",
+                            r.avgThrottlePct?.let { "${it.toInt()}%" } ?: "—",
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "0–60 km/h",
+                            r.timeTo60Sec?.let { "${String.format(Locale.US, "%.1f", it)}s" } ?: "—",
+                        )
+                        DetailMetricTile(
+                            Modifier.weight(1f),
+                            "Trip F",
+                            r.tripFMeters?.let { "${String.format(Locale.US, "%.1f", it / 1000f)} km" } ?: "—",
+                        )
+                    }
+                    val flags = buildList {
+                        if (r.serviceDue) add("Service Due")
+                        if (r.milOn) add("MIL On" + (r.milBlinkCode?.let { " (#$it)" } ?: ""))
+                        if (r.sideStandTriggered) add("Side Stand")
+                    }
+                    if (flags.isNotEmpty()) {
+                        Text("Cluster Flags: ${flags.joinToString(" • ")}", color = PowerOrange, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }

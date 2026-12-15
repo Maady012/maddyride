@@ -64,6 +64,7 @@ class TvsApp : Application() {
                 val spd = t.speedKmh ?: return@collect
                 val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
                 val connected = Session.connection.value.state == ConnectionState.CONNECTED
+                rideTracker.onClusterTelemetry(t)
                 rideTracker.onTelemetryTick(
                     isConnected = connected,
                     speedKmh = spd.toFloat(),

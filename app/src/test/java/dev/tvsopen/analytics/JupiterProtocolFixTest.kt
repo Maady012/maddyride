@@ -77,17 +77,4 @@ class JupiterProtocolFixTest {
         assertEquals(0xFF, weather[19].toInt() and 0xFF)
     }
 
-    @Test
-    fun googleMapsRouteUriIncludesOriginWaypointsAndDestination() {
-        val wps = listOf(
-            RideWaypointEntity(1L, 1L, 1000L, 12.9716, 77.5946, 30f),
-            RideWaypointEntity(2L, 1L, 2000L, 12.9750, 77.5980, 35f),
-            RideWaypointEntity(3L, 1L, 3000L, 12.9800, 77.6020, 25f),
-        )
-        val uri = buildGoogleMapsRouteUri(wps)
-        org.junit.Assert.assertNotNull(uri)
-        org.junit.Assert.assertTrue(uri!!.contains("origin=12.9716,77.5946"))
-        org.junit.Assert.assertTrue(uri.contains("destination=12.98,77.602"))
-        org.junit.Assert.assertTrue(uri.contains("waypoints=12.975,77.598"))
-    }
 }

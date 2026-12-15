@@ -52,7 +52,20 @@ data class RideSessionEntity(
     val estimatedCostInr: Float,
     val startBatteryV: Float? = null,
     val endBatteryV: Float? = null,
-    val peakEngineTempStatus: String = "—"
+    val peakEngineTempStatus: String = "—",
+    val startFuelBars: Int? = null,
+    val endFuelBars: Int? = null,
+    val peakEngineTempC: Int? = null,
+    val maxEngineRpm: Int? = null,
+    val avgThrottlePct: Float? = null,
+    val timeTo60Sec: Float? = null,
+    val tripFMeters: Int? = null,
+    val clusterAvgKmpl: Int? = null,
+    val clusterDteKm: Int? = null,
+    val serviceDue: Boolean = false,
+    val milOn: Boolean = false,
+    val milBlinkCode: Int? = null,
+    val sideStandTriggered: Boolean = false,
 )
 
 data class RideWaypointEntity(
@@ -286,7 +299,20 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
                         estimatedFuelLiters = c.getFloat(19), estimatedCostInr = c.getFloat(20),
                         startBatteryV = if (c.isNull(21)) null else c.getFloat(21),
                         endBatteryV = if (c.isNull(22)) null else c.getFloat(22),
-                        peakEngineTempStatus = c.getString(23) ?: "—"
+                        peakEngineTempStatus = c.getString(23) ?: "—",
+                        startFuelBars = c.getColumnIndex("startFuelBars").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        endFuelBars = c.getColumnIndex("endFuelBars").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        peakEngineTempC = c.getColumnIndex("peakEngineTempC").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        maxEngineRpm = c.getColumnIndex("maxEngineRpm").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        avgThrottlePct = c.getColumnIndex("avgThrottlePct").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getFloat(it) },
+                        timeTo60Sec = c.getColumnIndex("timeTo60Sec").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getFloat(it) },
+                        tripFMeters = c.getColumnIndex("tripFMeters").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        clusterAvgKmpl = c.getColumnIndex("clusterAvgKmpl").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        clusterDteKm = c.getColumnIndex("clusterDteKm").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        serviceDue = c.getColumnIndex("serviceDue").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) != 0 } ?: false,
+                        milOn = c.getColumnIndex("milOn").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) != 0 } ?: false,
+                        milBlinkCode = c.getColumnIndex("milBlinkCode").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) },
+                        sideStandTriggered = c.getColumnIndex("sideStandTriggered").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) != 0 } ?: false,
                     )
                 )
             }
@@ -333,6 +359,19 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
         if (startBatteryV != null) put("startBatteryV", startBatteryV) else putNull("startBatteryV")
         if (endBatteryV != null) put("endBatteryV", endBatteryV) else putNull("endBatteryV")
         put("peakEngineTempStatus", peakEngineTempStatus)
+        if (startFuelBars != null) put("startFuelBars", startFuelBars) else putNull("startFuelBars")
+        if (endFuelBars != null) put("endFuelBars", endFuelBars) else putNull("endFuelBars")
+        if (peakEngineTempC != null) put("peakEngineTempC", peakEngineTempC) else putNull("peakEngineTempC")
+        if (maxEngineRpm != null) put("maxEngineRpm", maxEngineRpm) else putNull("maxEngineRpm")
+        if (avgThrottlePct != null) put("avgThrottlePct", avgThrottlePct) else putNull("avgThrottlePct")
+        if (timeTo60Sec != null) put("timeTo60Sec", timeTo60Sec) else putNull("timeTo60Sec")
+        if (tripFMeters != null) put("tripFMeters", tripFMeters) else putNull("tripFMeters")
+        if (clusterAvgKmpl != null) put("clusterAvgKmpl", clusterAvgKmpl) else putNull("clusterAvgKmpl")
+        if (clusterDteKm != null) put("clusterDteKm", clusterDteKm) else putNull("clusterDteKm")
+        put("serviceDue", if (serviceDue) 1 else 0)
+        put("milOn", if (milOn) 1 else 0)
+        if (milBlinkCode != null) put("milBlinkCode", milBlinkCode) else putNull("milBlinkCode")
+        put("sideStandTriggered", if (sideStandTriggered) 1 else 0)
     }
 
     private fun RideWaypointEntity.toCv() = ContentValues().apply {
@@ -350,7 +389,7 @@ class AnalyticsDatabase(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext,
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE refills (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp INTEGER, odometerKm REAL, liters REAL, costInr REAL, pricePerLiter REAL, preFillBars INTEGER, postFillBars INTEGER, preFillPct REAL, postFillPct REAL, isFullTank INTEGER, isAutoDetected INTEGER, isConfirmed INTEGER, notes TEXT)""")
-        db.execSQL("""CREATE TABLE ride_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, dateEpochDay INTEGER, startTimeMs INTEGER, endTimeMs INTEGER, durationSec INTEGER, movingSec INTEGER, idleSec INTEGER, isgActiveSec INTEGER, distanceKm REAL, startOdometerKm REAL, endOdometerKm REAL, topSpeedKmh INTEGER, avgSpeedKmh REAL, ecoPct REAL, cruisePct REAL, powerPct REAL, harshBrakeCount INTEGER, smoothAccelPct REAL, ecoScore INTEGER, estimatedFuelLiters REAL, estimatedCostInr REAL, startBatteryV REAL, endBatteryV REAL, peakEngineTempStatus TEXT)""")
+        db.execSQL("""CREATE TABLE ride_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, dateEpochDay INTEGER, startTimeMs INTEGER, endTimeMs INTEGER, durationSec INTEGER, movingSec INTEGER, idleSec INTEGER, isgActiveSec INTEGER, distanceKm REAL, startOdometerKm REAL, endOdometerKm REAL, topSpeedKmh INTEGER, avgSpeedKmh REAL, ecoPct REAL, cruisePct REAL, powerPct REAL, harshBrakeCount INTEGER, smoothAccelPct REAL, ecoScore INTEGER, estimatedFuelLiters REAL, estimatedCostInr REAL, startBatteryV REAL, endBatteryV REAL, peakEngineTempStatus TEXT, startFuelBars INTEGER, endFuelBars INTEGER, peakEngineTempC INTEGER, maxEngineRpm INTEGER, avgThrottlePct REAL, timeTo60Sec REAL, tripFMeters INTEGER, clusterAvgKmpl INTEGER, clusterDteKm INTEGER, serviceDue INTEGER DEFAULT 0, milOn INTEGER DEFAULT 0, milBlinkCode INTEGER, sideStandTriggered INTEGER DEFAULT 0)""")
         db.execSQL("""CREATE TABLE ride_waypoints (id INTEGER PRIMARY KEY AUTOINCREMENT, rideId INTEGER NOT NULL, timestampMs INTEGER, latitude REAL, longitude REAL, speedKmh REAL, isHarshBrake INTEGER, isIsgStopped INTEGER, FOREIGN KEY(rideId) REFERENCES ride_sessions(id) ON DELETE CASCADE)""")
         db.execSQL("""CREATE INDEX idx_waypoints_rideId ON ride_waypoints(rideId)""")
     }
