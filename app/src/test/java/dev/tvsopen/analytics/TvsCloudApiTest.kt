@@ -108,4 +108,18 @@ class TvsCloudApiTest {
         assertEquals(1, overview.rides.size)
         assertEquals("Vijaya Nagar, Bengaluru", overview.rides[0].startLocation)
     }
+
+    @Test
+    fun computesNextServiceFromHistoryAndOdometer() {
+        val history = listOf(
+            TvsServiceRecord(37061L, "1st Free Service", "Closed", "2026-08-05", "406", "PR AUTOCRAFT", "Normal"),
+            TvsServiceRecord(35604L, "PDI", "Closed", "2026-06-30", "5", "PR AUTOCRAFT", "Normal"),
+        )
+        val plan = TvsCloudApi.computeNextServicePlan(450f, history)
+        assertEquals("2nd Free Service", plan.nextServiceLabel)
+        assertEquals(6000, plan.nextTargetKm)
+        assertEquals(5550, plan.remainingKm)
+        assertEquals("1st Free Service", plan.lastServiceLabel)
+        assertEquals(406, plan.lastServiceOdoKm)
+    }
 }

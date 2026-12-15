@@ -70,6 +70,17 @@ data class TvsVehicleOverview(
     val rides: List<TvsCloudRide>,
 )
 
+data class TvsNextServicePlan(
+    val nextServiceLabel: String,
+    val nextTargetKm: Int,
+    val effectiveOdoKm: Float,
+    val remainingKm: Int,
+    val progress: Float,
+    val lastServiceLabel: String?,
+    val lastServiceOdoKm: Int?,
+    val lastServiceDate: String?,
+)
+
 data class TvsCloudSnapshot(
     val session: TvsAuthSession,
     val vehicle: TvsVehicleInfo?,
@@ -242,6 +253,47 @@ object TvsCloudApi {
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         return code to text
+    }
+
+    fun computeNextServicePlan(
+        effectiveOdoKm: Float,
+        history: List<TvsServiceRecord>,
+    ): TvsNextServicePlan {
+        val lastClosed = history.firstOrNull { it.status.equals("Closed", ignoreCase = true) }
+            ?: history.firstOrNull()
+        val lastType = lastClosed?.serviceType ?: ""
+        val lastOdo = lastClosed?.odometerKm?.toFloatOrNull()?.toInt()
+        val odo = maxOf(effectiveOdoKm, lastOdo?.toFloat() ?: 0f)
+
+        val completedTier = when {
+            history.any { it.serviceType.contains("3rd", ignoreCase = true) && it.status.equals("Closed", true) } -> 3
+            history.any { it.serviceType.contains("2nd", ignoreCase = true) && it.status.equals("Closed", true) } -> 2
+            history.any { it.serviceType.contains("1st", ignoreCase = true) && it.status.equals("Closed", true) } -> 1
+            else -> 0
+        }
+
+        val (prevKm, targetKm, label) = when {
+            completedTier < 1 && odo < 750f -> Triple(0f, 750, "1st Free Service")
+            completedTier < 2 && odo < 6000f -> Triple(if (completedTier >= 1) 750f else 0f, 6000, "2nd Free Service")
+            completedTier < 3 && odo < 12000f -> Triple(6000f, 12000, "3rd Free Service")
+            else -> {
+                val base = ((odo.toInt() / 6000) * 6000).coerceAtLeast(12000)
+                Triple(base.toFloat(), base + 6000, "Periodic Paid Service")
+            }
+        }
+        val remaining = (targetKm - odo.toInt()).coerceAtLeast(0)
+        val span = (targetKm - prevKm).coerceAtLeast(1f)
+        val progress = ((odo - prevKm) / span).coerceIn(0f, 1f)
+        return TvsNextServicePlan(
+            nextServiceLabel = label,
+            nextTargetKm = targetKm,
+            effectiveOdoKm = odo,
+            remainingKm = remaining,
+            progress = progress,
+            lastServiceLabel = lastType.takeIf { it.isNotBlank() },
+            lastServiceOdoKm = lastOdo,
+            lastServiceDate = lastClosed?.closedDate?.take(10)?.takeIf { it.isNotBlank() },
+        )
     }
 
     fun parseVerifyOtp(json: JSONObject): TvsAuthSession {

@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Place
@@ -93,6 +95,7 @@ fun HomeScreen(
     onRideModeChange: (Boolean) -> Unit,
     onOpenOverview: () -> Unit,
     onConnect: () -> Unit,
+    onOpenCloud: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val connected = connection.state == ConnectionState.CONNECTED
@@ -113,7 +116,7 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Header(connection, connected)
+        Header(connection, connected, onOpenCloud)
 
         // Collected in this small section, not in MainActivity: the HUD is
         // updated per navigation step, and a root collection recomposed every
@@ -266,7 +269,7 @@ private fun ConnectCard(connected: Boolean, stateLabel: String, onClick: () -> U
 private val LabelGap = Modifier.padding(bottom = 10.dp)
 
 @Composable
-private fun Header(connection: ConnectionSnapshot, connected: Boolean) {
+private fun Header(connection: ConnectionSnapshot, connected: Boolean, onOpenCloud: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -283,6 +286,15 @@ private fun Header(connection: ConnectionSnapshot, connected: Boolean) {
             if (connected) "Connected" else connection.state.label,
             connected,
         )
+        Spacer(Modifier.width(4.dp))
+        IconButton(onClick = onOpenCloud) {
+            Icon(
+                Icons.Filled.AccountCircle,
+                contentDescription = "TVS Cloud & Profile",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(28.dp),
+            )
+        }
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier

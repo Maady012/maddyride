@@ -19,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import dev.tvsopen.session.Session
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
@@ -68,7 +70,7 @@ private val CloudOrange = Color(0xFFF59E0B)
 private val CloudMuted = Color(0xFF9CA3AF)
 
 @Composable
-fun CloudScreen() {
+fun CloudScreen(onBack: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { TvsCloudApi.init(ctx) }
@@ -76,6 +78,7 @@ fun CloudScreen() {
     val snapshot by TvsCloudApi.snapshotFlow.collectAsState()
     val supabaseState by CloudSyncManager.stateFlow.collectAsState()
     val isSupabaseSyncing by CloudSyncManager.isSyncingFlow.collectAsState()
+    val liveTelemetry by Session.telemetry.collectAsState()
 
     var mobile by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
@@ -97,13 +100,18 @@ fun CloudScreen() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Column {
                 Text("TVS Cloud", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 val sub = snapshot?.let { s ->
                     val loc = listOf(s.session.cityName, s.session.stateName).filter { it.isNotBlank() }.joinToString(", ")
                     if (loc.isNotBlank()) "${s.session.fullName} • $loc" else s.session.fullName
                 } ?: "Sign in with TVS mobile + OTP"
                 Text(sub, color = CloudMuted, fontSize = 12.sp)
+                }
             }
             if (snapshot != null) {
                 Row {
@@ -350,18 +358,30 @@ fun CloudScreen() {
                         }
                     }
 
-                    val latestOdo = max(
-                        overview?.odometerKm?.toFloat() ?: 0f,
-                        snap.serviceHistory.firstOrNull()?.odometerKm?.toFloatOrNull() ?: 0f,
-                    )
-                    if (latestOdo > 0f) {
-                        val nextPred = AnalyticsCalculator.predictService(latestOdo, 25f)
-                        Text(
-                            "Next Milestone: ${nextPred.tierLabel} (${nextPred.nextMilestoneKm} km • ${nextPred.remainingKm} km left)",
-                            color = CloudGreen,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                    val liveOdo = liveTelemetry.odometerKm?.toFloat() ?: 0f
+                    val bestOdo = max(liveOdo, overview?.odometerKm?.toFloat() ?: 0f)
+                    val plan = TvsCloudApi.computeNextServicePlan(bestOdo, snap.serviceHistory)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CloudGreen.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, CloudGreen.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Next: ${plan.nextServiceLabel}", color = CloudGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("${plan.remainingKm} km left", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(CloudSub)) {
+                                Box(Modifier.fillMaxWidth(plan.progress.coerceIn(0.03f, 1f)).fillMaxHeight().background(CloudGreen))
+                            }
+                            Text(
+                                "Odometer: ${plan.effectiveOdoKm.toInt()} / ${plan.nextTargetKm} km" +
+                                    (plan.lastServiceLabel?.let { " • Last: $it (${plan.lastServiceOdoKm ?: 0} km)" } ?: ""),
+                                color = CloudMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }

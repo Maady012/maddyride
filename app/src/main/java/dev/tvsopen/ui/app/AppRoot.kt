@@ -47,7 +47,6 @@ import dev.tvsopen.ui.NavAppPicker
 import dev.tvsopen.ui.OverviewScreen
 import dev.tvsopen.analytics.AnalyticsScreen
 import dev.tvsopen.analytics.CloudScreen
-import androidx.compose.material.icons.filled.Cloud
 import dev.tvsopen.analytics.CloudSyncManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -64,7 +63,6 @@ enum class Tab(val label: String, val icon: ImageVector) {
     MORE("More", Icons.Filled.MoreHoriz),
     OVERVIEW("Overview", Icons.Filled.Speed),
     ANALYTICS("Analytics", Icons.Filled.LocalGasStation),
-    CLOUD("Cloud", Icons.Filled.Cloud),
     LOG("Log", Icons.AutoMirrored.Filled.Article),
 }
 
@@ -127,6 +125,7 @@ internal fun AppRoot(
     var tab by rememberSaveable(stateSaver = TabSaver) { mutableStateOf(Tab.HOME) }
     var showNavPicker by rememberSaveable { mutableStateOf(false) }
     var showInAppNav by rememberSaveable { mutableStateOf(false) }
+    var showCloudPage by rememberSaveable { mutableStateOf(false) }
     var showExitConfirm by rememberSaveable { mutableStateOf(false) }
     val connection = state.connection
 
@@ -134,6 +133,10 @@ internal fun AppRoot(
     // itself. An open dialog takes Back first and dismisses, so this
     // handler does not need a case for it.
     BackHandler {
+        if (showCloudPage) {
+            showCloudPage = false
+            return@BackHandler
+        }
         when (BackNavigation.decide(state.scanning, tab)) {
             BackAction.CLOSE_SCAN -> actions.onCloseScan()
             BackAction.GO_HOME -> tab = Tab.HOME
@@ -175,7 +178,7 @@ internal fun AppRoot(
                 // full-screen takeover with its own back arrow, so a live
                 // nav bar underneath was an affordance that lied: tapping a
                 // tab highlighted it and left you exactly where you were.
-                if (!state.scanning && !showInAppNav) NavigationBar {
+                if (!state.scanning && !showInAppNav && !showCloudPage) NavigationBar {
                     Tab.entries.forEach { item ->
                         NavigationBarItem(
                             selected = tab == item,
@@ -220,6 +223,7 @@ internal fun AppRoot(
                             // send ACTION_CONNECT with no address, which the
                             // service logged and ignored.
                             onConnect = actions.onScan,
+                            onOpenCloud = { showCloudPage = true },
                         )
                         Tab.MORE -> MoreScreen(
                             connection = connection,
@@ -239,7 +243,6 @@ internal fun AppRoot(
                         )
                         Tab.OVERVIEW -> OverviewScreen()
                         Tab.ANALYTICS -> AnalyticsScreen()
-                        Tab.CLOUD -> CloudScreen()
                         Tab.LOG -> LogScreen()
                     }
                 }
