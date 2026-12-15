@@ -105,6 +105,10 @@ in `app/src/test/screenshots/`. `./gradlew :app:verifyRoborazziDebug` runs the w
 suite and compares (CI runs this); `./gradlew :app:recordRoborazziDebug` rewrites
 the references. A deliberate visual change means re-recording and committing the
 new PNGs in the same commit; on a mismatch, diffs land in `app/build/outputs/roborazzi/`.
+No local Gradle on this machine: re-record via workflow dispatch with
+`record_screenshots=true`, download the `screenshots-recorded` artifact, and
+commit the PNGs. The More brand card shows the version, so **every version
+bump changes the baselines** — bump first, then record, then verify.
 
 ## Build: push, then take the APK from CI
 

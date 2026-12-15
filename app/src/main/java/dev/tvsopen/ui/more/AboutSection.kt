@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,8 +91,19 @@ internal fun PrivacyCard(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun BrandCard(modifier: Modifier = Modifier) {
+    // The version is the one build fact support questions always need
+    // ("which version are you running?"); keep it visible in More.
+    val ctx = LocalContext.current
+    val version = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
+            .getOrNull()
+    }
     Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             // Decorative: the app name follows it.
             Icon(Icons.Filled.Science, null)
             Text(stringResource(R.string.more_brand_name), style = MaterialTheme.typography.titleMedium)
@@ -100,6 +112,13 @@ internal fun BrandCard(modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
             )
+            version?.let { v ->
+                Text(
+                    stringResource(R.string.more_brand_version, v),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
