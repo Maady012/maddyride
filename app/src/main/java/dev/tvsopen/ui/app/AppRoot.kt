@@ -191,7 +191,9 @@ internal fun AppRoot(
             },
         ) { padding ->
             Box(Modifier.padding(padding)) {
-                if (showInAppNav) {
+                if (showCloudPage) {
+                    CloudScreen(onBack = { showCloudPage = false })
+                } else if (showInAppNav) {
                     MapNavScreen(onClose = { showInAppNav = false })
                 } else if (state.scanning) {
                     // Full-screen takeover rather than a dialog: the scan has

@@ -295,16 +295,7 @@ private fun Header(connection: ConnectionSnapshot, connected: Boolean, onOpenClo
                 modifier = Modifier.size(28.dp),
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier
-                .size(36.dp)
-                .background(
-                    if (connected) LocalTilePalette.current.connected
-                    else MaterialTheme.colorScheme.outline,
-                    CircleShape,
-                ),
-        )
+
     }
 }
 
