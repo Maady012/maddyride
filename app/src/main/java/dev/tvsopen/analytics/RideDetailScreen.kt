@@ -1,6 +1,14 @@
 package dev.tvsopen.analytics
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
+import androidx.compose.ui.viewinterop.AndroidView
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Polyline
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -96,7 +104,51 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Hero Map Trace Card
-            RouteTraceCanvas(wps)
+            if (wps.size >= 2) {
+                AndroidView(
+                    factory = { context ->
+                        Configuration.getInstance().userAgentValue = context.packageName
+                        MapView(context).apply {
+                            setTileSource(TileSourceFactory.MAPNIK)
+                            setMultiTouchControls(true)
+                            @Suppress("DEPRECATION")
+                            setBuiltInZoomControls(false)
+                            controller.setZoom(15.0)
+                        }
+                    },
+                    update = { mapView ->
+                        mapView.overlays.clear()
+                        val pts = wps.map { GeoPoint(it.latitude, it.longitude) }
+                        for (i in 0 until wps.size - 1) {
+                            val a = wps[i]
+                            val b = wps[i + 1]
+                            val color = when {
+                                b.isHarshBrake -> AndroidColor.parseColor("#EF4444")
+                                b.speedKmh > 60f -> AndroidColor.parseColor("#F59E0B")
+                                b.speedKmh >= 45f -> AndroidColor.parseColor("#0A66FF")
+                                else -> AndroidColor.parseColor("#22C55E")
+                            }
+                            val seg = Polyline().apply {
+                                setPoints(listOf(GeoPoint(a.latitude, a.longitude), GeoPoint(b.latitude, b.longitude)))
+                                outlinePaint.color = color
+                                outlinePaint.strokeWidth = 10f
+                            }
+                            mapView.overlays.add(seg)
+                        }
+                        val box = BoundingBox.fromGeoPoints(pts)
+                        mapView.post {
+                            runCatching { mapView.zoomToBoundingBox(box, true, 60) }
+                        }
+                        mapView.invalidate()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                RouteTraceCanvas(wps)
+            }
 
             // 4-Tile Ride Metrics Grid
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
