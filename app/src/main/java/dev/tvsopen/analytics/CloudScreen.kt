@@ -368,15 +368,24 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val dueText = buildString {
+                                append("${plan.remainingKm} km")
+                                plan.daysRemaining?.let { d ->
+                                    append(if (d <= 0L) " • Due now!" else " or ${d}d left")
+                                }
+                            }
+                            val isUrgent = (plan.daysRemaining ?: 999L) <= 14L || plan.remainingKm <= 300
+                            val accent = if (isUrgent) CloudOrange else CloudGreen
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Next: ${plan.nextServiceLabel}", color = CloudGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("${plan.remainingKm} km left", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Next: ${plan.nextServiceLabel}", color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(dueText, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             }
                             Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(CloudSub)) {
-                                Box(Modifier.fillMaxWidth(plan.progress.coerceIn(0.03f, 1f)).fillMaxHeight().background(CloudGreen))
+                                Box(Modifier.fillMaxWidth(plan.progress.coerceIn(0.03f, 1f)).fillMaxHeight().background(accent))
                             }
                             Text(
-                                "Odometer: ${plan.effectiveOdoKm.toInt()} / ${plan.nextTargetKm} km" +
+                                "Odo: ${plan.effectiveOdoKm.toInt()} / ${plan.nextTargetKm} km" +
+                                    (plan.nextDueDate?.let { " • Due by $it" } ?: "") +
                                     (plan.lastServiceLabel?.let { " • Last: $it (${plan.lastServiceOdoKm ?: 0} km)" } ?: ""),
                                 color = CloudMuted,
                                 fontSize = 11.sp,

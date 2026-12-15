@@ -4,6 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import java.time.LocalDate
 
 class TvsCloudApiTest {
 
@@ -115,11 +116,13 @@ class TvsCloudApiTest {
             TvsServiceRecord(37061L, "1st Free Service", "Closed", "2026-08-05", "406", "PR AUTOCRAFT", "Normal"),
             TvsServiceRecord(35604L, "PDI", "Closed", "2026-06-30", "5", "PR AUTOCRAFT", "Normal"),
         )
-        val plan = TvsCloudApi.computeNextServicePlan(450f, history)
+        val plan = TvsCloudApi.computeNextServicePlan(450f, history, today = LocalDate.of(2026, 12, 15))
         assertEquals("2nd Free Service", plan.nextServiceLabel)
         assertEquals(6000, plan.nextTargetKm)
         assertEquals(5550, plan.remainingKm)
         assertEquals("1st Free Service", plan.lastServiceLabel)
         assertEquals(406, plan.lastServiceOdoKm)
+        assertEquals("2027-02-01", plan.nextDueDate)
+        assertEquals(48L, plan.daysRemaining)
     }
 }

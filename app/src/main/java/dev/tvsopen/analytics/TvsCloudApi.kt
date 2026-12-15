@@ -11,6 +11,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 data class TvsAuthSession(
     val userId: Long,
@@ -79,6 +81,8 @@ data class TvsNextServicePlan(
     val lastServiceLabel: String?,
     val lastServiceOdoKm: Int?,
     val lastServiceDate: String?,
+    val nextDueDate: String? = null,
+    val daysRemaining: Long? = null,
 )
 
 data class TvsCloudSnapshot(
@@ -258,6 +262,7 @@ object TvsCloudApi {
     fun computeNextServicePlan(
         effectiveOdoKm: Float,
         history: List<TvsServiceRecord>,
+        today: LocalDate = LocalDate.now(),
     ): TvsNextServicePlan {
         val lastClosed = history.firstOrNull { it.status.equals("Closed", ignoreCase = true) }
             ?: history.firstOrNull()
@@ -281,9 +286,18 @@ object TvsCloudApi {
                 Triple(base.toFloat(), base + 6000, "Periodic Paid Service")
             }
         }
+        val intervalDays = if (completedTier == 0) 60L else 180L
+        val lastDateStr = lastClosed?.closedDate?.take(10)?.takeIf { it.isNotBlank() }
+        val lastLocalDate = lastDateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val dueLocalDate = lastLocalDate?.plusDays(intervalDays)
+        val daysRem = dueLocalDate?.let { ChronoUnit.DAYS.between(today, it) }
+
         val remaining = (targetKm - odo.toInt()).coerceAtLeast(0)
         val span = (targetKm - prevKm).coerceAtLeast(1f)
-        val progress = ((odo - prevKm) / span).coerceIn(0f, 1f)
+        val kmProgress = ((odo - prevKm) / span).coerceIn(0f, 1f)
+        val timeProgress = daysRem?.let { ((intervalDays - it).toFloat() / intervalDays.toFloat()).coerceIn(0f, 1f) } ?: 0f
+        val progress = maxOf(kmProgress, timeProgress)
+
         return TvsNextServicePlan(
             nextServiceLabel = label,
             nextTargetKm = targetKm,
@@ -292,7 +306,9 @@ object TvsCloudApi {
             progress = progress,
             lastServiceLabel = lastType.takeIf { it.isNotBlank() },
             lastServiceOdoKm = lastOdo,
-            lastServiceDate = lastClosed?.closedDate?.take(10)?.takeIf { it.isNotBlank() },
+            lastServiceDate = lastDateStr,
+            nextDueDate = dueLocalDate?.toString(),
+            daysRemaining = daysRem,
         )
     }
 
