@@ -3,8 +3,8 @@ name: Android
 # Build every push, PR and tag; attach the APK as a workflow artifact.
 # GitHub Releases are NOT published automatically: never release a new
 # version without explicit owner permission for that specific version.
-# The v0.3.14, v4.0.0 and v4.0.2 releases stay published — never delete
-# them. Other versions are artifacts-only (owner decision, 2026-12-14).
+# The v0.3.14 and v4.0.0 releases stay published — never delete them. Other
+# versions are artifacts-only (owner decision, 2026-12-14).
 # A new Release is published only on an explicit manual dispatch with
 # publish_release=true (owner permission per release).
 on:
@@ -16,11 +16,6 @@ on:
     inputs:
       publish_release:
         description: "Publish a GitHub Release (only with explicit owner permission for this version)"
-        type: boolean
-        required: false
-        default: false
-      record_screenshots:
-        description: "Re-record Roborazzi baselines and upload app/src/test/screenshots as an artifact (instead of verifying)"
         type: boolean
         required: false
         default: false
@@ -129,23 +124,7 @@ jobs:
       # testDebugUnitTest with roborazzi.test.verify=true), so the screenshot
       # tests compare against app/src/test/screenshots/ and an unintended
       # visual change fails the build. Diffs are uploaded below on failure.
-      # Deliberate visual changes re-record baselines here (no local Gradle
-      # on the rider's machine): dispatch with record_screenshots=true,
-      # download the screenshots-recorded artifact, commit the PNGs.
-      - name: Record screenshot baselines
-        if: github.event_name == 'workflow_dispatch' && inputs.record_screenshots
-        run: ./gradlew :app:recordRoborazziDebug --stacktrace
-
-      - name: Upload recorded baselines
-        if: github.event_name == 'workflow_dispatch' && inputs.record_screenshots
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-recorded
-          path: app/src/test/screenshots/
-          if-no-files-found: error
-
       - name: Static analysis, unit tests, screenshot verification and build
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.record_screenshots) }}
         run: ./gradlew :app:detekt :app:lintDebug :app:verifyRoborazziDebug :app:assembleDebug --stacktrace
 
       # On a screenshot mismatch, *_compare.png (reference | diff | actual)
@@ -171,7 +150,6 @@ jobs:
       # permissions stay deliberate; ANSWER_PHONE_CALLS is for the
       # cluster's call buttons, and CALL_PHONE stays absent.
       - name: Assert merged permission set is exactly as expected
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.record_screenshots) }}
         run: |
           set -euo pipefail
           AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
@@ -217,7 +195,6 @@ jobs:
           echo "OK: merged permission set matches exactly"
 
       - name: Upload APK artifact
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.record_screenshots) }}
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
@@ -229,7 +206,7 @@ jobs:
   # would otherwise publish under an invented tag.
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && !inputs.record_screenshots
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
     runs-on: ubuntu-latest
     permissions:
       contents: write

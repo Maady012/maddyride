@@ -4,11 +4,6 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
-## v4.1.1 — 2026-12-15 (versionCode 52)
-
-- The app version is now shown in the UI: More screen brand card reads
-  e.g. “Version 4.1.1”, so support questions never need a dumpsys dive.
-
 ## v4.1.0 — 2026-12-15 (versionCode 51)
 
 - **Ntorq 150 TFT** is now a supported model: its cluster scrambles

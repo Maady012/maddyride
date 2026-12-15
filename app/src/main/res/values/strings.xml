@@ -118,7 +118,6 @@
     <string name="more_about_close">Close</string>
     <string name="more_brand_name">TVSRide</string>
     <string name="more_brand_tagline">No account. No TVS server. Network is for in-app maps only.</string>
-    <string name="more_brand_version">Version %1$s</string>
     <string name="more_exit_title">Exit app</string>
     <string name="more_exit_body">Disconnect, stop the background service and close the app. Your settings and rides stay on the device for next launch.</string>
     <string name="more_exit_button">Exit</string>
