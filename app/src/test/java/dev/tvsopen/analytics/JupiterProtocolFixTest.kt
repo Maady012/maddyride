@@ -4,6 +4,7 @@ import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.Field
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.reduce
+import dev.tvsopen.transport.ClusterWeatherBridge
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,5 +60,20 @@ class JupiterProtocolFixTest {
         )
         assertEquals(true, afterService.serviceDue)
         assertEquals(true, afterService.sideStandDown)
+    }
+
+    @Test
+    fun weatherAndLocationFramesHaveValid20ByteFraming() {
+        val loc = ClusterWeatherBridge.buildLocationFrame("Bengaluru")
+        assertEquals(20, loc.size)
+        assertEquals(0x5A, loc[0].toInt() and 0xFF)
+        assertEquals(0x5C, loc[1].toInt() and 0xFF)
+        assertEquals(0xFF, loc[19].toInt() and 0xFF)
+
+        val weather = ClusterWeatherBridge.buildWeatherFrame(26, 0)
+        assertEquals(20, weather.size)
+        assertEquals(0x5A, weather[0].toInt() and 0xFF)
+        assertEquals(0x5D, weather[1].toInt() and 0xFF)
+        assertEquals(0xFF, weather[19].toInt() and 0xFF)
     }
 }

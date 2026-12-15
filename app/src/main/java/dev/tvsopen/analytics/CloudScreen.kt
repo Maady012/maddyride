@@ -359,7 +359,8 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                     }
 
                     val liveOdo = liveTelemetry.odometerKm?.toFloat() ?: 0f
-                    val bestOdo = max(liveOdo, overview?.odometerKm?.toFloat() ?: 0f)
+                    val savedOdo = dev.tvsopen.prefs.RidePrefs.load(ctx).lastOdometerKm
+                    val bestOdo = max(max(liveOdo, savedOdo), overview?.odometerKm?.toFloat() ?: 0f)
                     val plan = TvsCloudApi.computeNextServicePlan(bestOdo, snap.serviceHistory)
                     Surface(
                         shape = RoundedCornerShape(12.dp),

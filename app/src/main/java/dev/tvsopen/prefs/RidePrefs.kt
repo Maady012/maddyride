@@ -268,6 +268,14 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getString(KEY_PARKED_LABEL, null)
         private set(value) { sp.edit().putString(KEY_PARKED_LABEL, value).apply() }
 
+    var lastOdometerKm: Float
+        get() = sp.getFloat(KEY_LAST_ODOMETER_KM, 0f)
+        set(value) {
+            if (value > 0f && kotlin.math.abs(value - lastOdometerKm) >= 0.1f) {
+                sp.edit().putFloat(KEY_LAST_ODOMETER_KM, value).apply()
+            }
+        }
+
     fun saveParked(atMillis: Long, label: String?) {
         sp.edit()
             .putLong(KEY_PARKED_AT, atMillis)
@@ -317,6 +325,7 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_RECENT_DESTINATIONS = "recent_destinations"
         private const val KEY_PARKED_AT = "parked_at"
         private const val KEY_PARKED_LABEL = "parked_label"
+        private const val KEY_LAST_ODOMETER_KM = "last_odometer_km"
         private const val KEY_SELECTED_MODEL_PREFIX = "selected_model_"
 
         private fun modelKey(address: String) = "$KEY_SELECTED_MODEL_PREFIX$address"

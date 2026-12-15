@@ -60,6 +60,7 @@ class TvsApp : Application() {
         appScope.launch {
             Session.telemetry.collect { t ->
                 val odo = t.odometerKm ?: return@collect
+                RidePrefs.load(this@TvsApp).lastOdometerKm = odo.toFloat()
                 val spd = t.speedKmh ?: return@collect
                 val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
                 val connected = Session.connection.value.state == ConnectionState.CONNECTED

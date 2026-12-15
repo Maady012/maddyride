@@ -108,6 +108,7 @@ fun AnalyticsScreen() {
     val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
     val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
     val odoKm = telemetry.odometerKm?.toFloat()
+        ?: dev.tvsopen.prefs.RidePrefs.load(ctx).lastOdometerKm.takeIf { it > 0f }
         ?: allRides.firstOrNull()?.endOdometerKm
         ?: chronoRefills.lastOrNull()?.odometerKm
         ?: 0f
