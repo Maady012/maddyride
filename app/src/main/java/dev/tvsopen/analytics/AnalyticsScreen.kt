@@ -82,6 +82,11 @@ fun AnalyticsScreen() {
     var showTelematicsDialog by remember { mutableStateOf(false) }
     var confirmTarget by remember { mutableStateOf<RefillEntity?>(null) }
     var selectedRideId by remember { mutableStateOf<Long?>(null) }
+    var showTravelMap by remember { mutableStateOf(false) }
+    if (showTravelMap) {
+        MonthlyTravelMapScreen(onBack = { showTravelMap = false })
+        return
+    }
     if (selectedRideId != null) {
         RideDetailScreen(rideId = selectedRideId!!) { selectedRideId = null }
         return
@@ -358,7 +363,17 @@ fun AnalyticsScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Recent Rides", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Recent Rides", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = PrimaryBlue.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.4f)),
+                                modifier = Modifier.clickable { showTravelMap = true },
+                            ) {
+                                Text("Travel Map", color = PrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                        }
                         val h = weeklySec / 3600
                         val m = (weeklySec % 3600) / 60
                         Text(
