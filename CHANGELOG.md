@@ -4,6 +4,29 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.1.0 — 2026-12-15 (versionCode 51)
+
+- **Ntorq 150 TFT** is now a supported model: its cluster scrambles
+  frames (XOR 0xEA), handled by a transport codec so drivers and logs
+  still see plain frames. TFT telemetry, navigation (including
+  cluster clear at route end), music title/artist/time frames,
+  WhatsApp/Facebook/Instagram **counts**, caller frames, and the
+  cluster accept/reject buttons (`ANSWER_PHONE_CALLS`, with the
+  headset-hook fallback when declined) are supported. Every other
+  model builds identical bytes to before.
+- Night-mode flips no longer end in-app navigation (`uiMode`/`density`
+  config changes handled).
+- Transport hardening from the code-quality series: BLE writes the
+  stack reports busy are retried, writes are held until subscribed,
+  caller ID comes from the phone-state broadcast (a message no longer
+  replaces a call), group-summary notifications are no longer mirrored
+  as messages, and link state lives in a dedicated LinkController.
+- Structure: protocol cleanup with byte-identical pin tests,
+  MapNavViewModel, thinner MainActivity with AppViewModel and
+  observable prefs, MoreScreen split into sections with externalised
+  strings, and Roborazzi screenshot tests for every screen
+  (light/dark) in CI.
+
 ## v4.0.3 — 2026-12-14 (versionCode 50)
 
 - Dark-mode switch no longer ends in-app navigation: `uiMode` (and
