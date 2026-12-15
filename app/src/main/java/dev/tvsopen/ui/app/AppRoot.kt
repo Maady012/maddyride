@@ -46,6 +46,8 @@ import dev.tvsopen.ui.MoreScreen
 import dev.tvsopen.ui.NavAppPicker
 import dev.tvsopen.ui.OverviewScreen
 import dev.tvsopen.analytics.AnalyticsScreen
+import dev.tvsopen.analytics.CloudScreen
+import androidx.compose.material.icons.filled.Cloud
 import dev.tvsopen.analytics.CloudSyncManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -62,6 +64,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     MORE("More", Icons.Filled.MoreHoriz),
     OVERVIEW("Overview", Icons.Filled.Speed),
     ANALYTICS("Analytics", Icons.Filled.LocalGasStation),
+    CLOUD("Cloud", Icons.Filled.Cloud),
     LOG("Log", Icons.AutoMirrored.Filled.Article),
 }
 
@@ -236,6 +239,7 @@ internal fun AppRoot(
                         )
                         Tab.OVERVIEW -> OverviewScreen()
                         Tab.ANALYTICS -> AnalyticsScreen()
+                        Tab.CLOUD -> CloudScreen()
                         Tab.LOG -> LogScreen()
                     }
                 }
