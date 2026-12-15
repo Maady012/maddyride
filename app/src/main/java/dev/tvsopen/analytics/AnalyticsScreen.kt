@@ -87,6 +87,17 @@ fun AnalyticsScreen() {
         return
     }
 
+    val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val csv = buildMonthlyDailyCsv(allRides)
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+                android.widget.Toast.makeText(ctx, "Saved Monthly & Daily CSV", android.widget.Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                android.widget.Toast.makeText(ctx, "CSV export failed", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             if (AnalyticsBackupManager.exportToUri(ctx, uri, dao)) syncStatus = "Cloud Synced"
@@ -528,6 +539,7 @@ fun AnalyticsScreen() {
         HistoryAndBackupDialog(
             refills = refills,
             onExport = { exportLauncher.launch("jupiter_analytics_backup.json") },
+            onExportCsv = { csvExportLauncher.launch("TVS_Ride_Summary.csv") },
             onImport = { importLauncher.launch(arrayOf("application/json")) },
             onDismiss = { showHistoryDialog = false }
         )
@@ -710,6 +722,7 @@ private fun LogFillUpSheet(
 private fun HistoryAndBackupDialog(
     refills: List<RefillEntity>,
     onExport: () -> Unit,
+    onExportCsv: () -> Unit,
     onImport: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -742,4 +755,49 @@ private fun HistoryAndBackupDialog(
             }
         }
     }
+}
+
+private fun buildMonthlyDailyCsv(rides: List<RideSessionEntity>): String {
+    val sb = StringBuilder()
+    val monthFmt = java.text.SimpleDateFormat("yyyy-MM", Locale.US)
+    val dayFmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    sb.appendLine("MONTHLY SUMMARY")
+    sb.appendLine("Month,Rides,Total Distance (km),Moving (min),Idle (min),Avg Speed (km/h),Top Speed (km/h),Est Fuel (L),Est Cost (INR),Avg Eco Score,ISG Saved (s),Harsh Brakes")
+    val byMonth = rides.groupBy { monthFmt.format(java.util.Date(it.startTimeMs)) }.toSortedMap(reverseOrder())
+    for ((month, list) in byMonth) {
+        val dist = list.sumOf { it.distanceKm.toDouble() }
+        val moving = list.sumOf { it.movingSec } / 60
+        val idle = list.sumOf { it.idleSec } / 60
+        val avgSpd = list.map { it.avgSpeedKmh.toDouble() }.average()
+        val topSpd = list.maxOf { it.topSpeedKmh }
+        val fuel = list.sumOf { it.estimatedFuelLiters.toDouble() }
+        val cost = list.sumOf { it.estimatedCostInr.toDouble() }
+        val eco = list.map { it.ecoScore.toDouble() }.average()
+        val isg = list.sumOf { it.isgActiveSec }
+        val harsh = list.sumOf { it.harshBrakeCount }
+        sb.appendLine("$month,${list.size},${String.format(Locale.US, "%.2f", dist)},$moving,$idle,${String.format(Locale.US, "%.1f", avgSpd)},$topSpd,${String.format(Locale.US, "%.2f", fuel)},${String.format(Locale.US, "%.0f", cost)},${String.format(Locale.US, "%.0f", eco)},$isg,$harsh")
+    }
+
+    sb.appendLine()
+    sb.appendLine("DAILY BREAKDOWN")
+    sb.appendLine("Date,Month,Rides,Distance (km),Moving (min),Idle (min),Avg Speed (km/h),Top Speed (km/h),Est Fuel (L),Est Cost (INR),Avg Eco Score,Start Odo (km),End Odo (km),ISG Saved (s),Harsh Brakes")
+    val byDay = rides.groupBy { dayFmt.format(java.util.Date(it.startTimeMs)) }.toSortedMap(reverseOrder())
+    for ((day, list) in byDay) {
+        val month = day.substring(0, 7)
+        val dist = list.sumOf { it.distanceKm.toDouble() }
+        val moving = list.sumOf { it.movingSec } / 60
+        val idle = list.sumOf { it.idleSec } / 60
+        val avgSpd = list.map { it.avgSpeedKmh.toDouble() }.average()
+        val topSpd = list.maxOf { it.topSpeedKmh }
+        val fuel = list.sumOf { it.estimatedFuelLiters.toDouble() }
+        val cost = list.sumOf { it.estimatedCostInr.toDouble() }
+        val eco = list.map { it.ecoScore.toDouble() }.average()
+        val startOdo = list.minOf { it.startOdometerKm }
+        val endOdo = list.maxOf { it.endOdometerKm }
+        val isg = list.sumOf { it.isgActiveSec }
+        val harsh = list.sumOf { it.harshBrakeCount }
+        sb.appendLine("$day,$month,${list.size},${String.format(Locale.US, "%.2f", dist)},$moving,$idle,${String.format(Locale.US, "%.1f", avgSpd)},$topSpd,${String.format(Locale.US, "%.2f", fuel)},${String.format(Locale.US, "%.0f", cost)},${String.format(Locale.US, "%.0f", eco)},${startOdo.toInt()},${endOdo.toInt()},$isg,$harsh")
+    }
+    return sb.toString()
 }

@@ -10,6 +10,7 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Polyline
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,6 +51,7 @@ private val TextMuted = Color(0xFF9CA3AF)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val dao = remember { AnalyticsDatabase.get(ctx).dao() }
     val data by dao.observeRideWithWaypoints(rideId).collectAsState(initial = null)
