@@ -100,13 +100,17 @@ fun AnalyticsScreen() {
 
     val chronoRefills = remember(refills) { refills.sortedBy { it.timestamp } }
     val segments = remember(chronoRefills) { AnalyticsCalculator.computeSegments(chronoRefills) }
-    val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) ?: 48.2f }
+    val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) }
+    val effMileage = avgMileage ?: 45.0f
     val fuelBars = telemetry.fuelBars ?: 0
     val fuelPct = (fuelBars.coerceIn(0, 8) / 8f) * 100f
     val tankLiters = AnalyticsCalculator.currentTankLiters(fuelPct)
-    val estRange = AnalyticsCalculator.estRangeKm(fuelPct, avgMileage).toInt()
-    val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, avgMileage).toInt()
-    val odoKm = telemetry.odometerKm?.toFloat() ?: chronoRefills.lastOrNull()?.odometerKm ?: 0f
+    val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
+    val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
+    val odoKm = telemetry.odometerKm?.toFloat()
+        ?: allRides.firstOrNull()?.endOdometerKm
+        ?: chronoRefills.lastOrNull()?.odometerKm
+        ?: 0f
     val todayKm = weekRides.filter { it.dateEpochDay == todayEpoch }.sumOf { it.distanceKm.toDouble() }.toFloat()
 
     val monthRefills = refills.filter { it.timestamp >= monthStartMs }
@@ -115,20 +119,22 @@ fun AnalyticsScreen() {
     val costPerKm = monthCost / monthKm
 
     val latestRide = allRides.firstOrNull()
-    val ecoScore = latestRide?.ecoScore ?: 92
+    val ecoScore = latestRide?.ecoScore
     val topSpeed = telemetry.topSpeedKmh ?: latestRide?.topSpeedKmh
     val avgSpeed = latestRide?.avgSpeedKmh ?: 0f
-    val ecoZone = latestRide?.ecoPct ?: 78f
-    val cruiseZone = latestRide?.cruisePct ?: 16f
-    val powerZone = latestRide?.powerPct ?: 6f
-    val idlePct = 3.8f
-    val harshBrakes = latestRide?.harshBrakeCount ?: 0
-    val smoothAccel = latestRide?.smoothAccelPct ?: 94f
+    val ecoZone = latestRide?.ecoPct ?: 0f
+    val cruiseZone = latestRide?.cruisePct ?: 0f
+    val powerZone = latestRide?.powerPct ?: 0f
+    val idlePct = latestRide?.let {
+        if (it.durationSec > 0) (it.idleSec * 100f / it.durationSec) else 0f
+    }
+    val harshBrakes = latestRide?.harshBrakeCount
+    val smoothAccel = latestRide?.smoothAccelPct
 
     val servicePred = remember(odoKm, avgDaily30d) { AnalyticsCalculator.predictService(odoKm, avgDaily30d) }
     val weeklyKm = weekRides.sumOf { it.distanceKm.toDouble() }.toFloat()
     val weeklySec = weekRides.sumOf { it.durationSec }
-    val co2Saved = AnalyticsCalculator.co2SavedKg(weeklyKm, avgMileage)
+    val co2Saved = AnalyticsCalculator.co2SavedKg(weeklyKm, effMileage)
 
     Column(
         modifier = Modifier
@@ -155,8 +161,20 @@ fun AnalyticsScreen() {
 
         // 4-Tile KPI Row
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KpiTile(Modifier.weight(1f), "Avg Mileage", "${String.format(Locale.US, "%.1f", avgMileage)} km/L", "Eco +2.4%", EcoGreen)
-            KpiTile(Modifier.weight(1f), "Est. Range", if (isConnected || fuelBars > 0) "$estRange km" else "—", "${fuelPct.toInt()}% fuel", TextMuted)
+            KpiTile(
+                Modifier.weight(1f),
+                "Avg Mileage",
+                avgMileage?.let { "${String.format(Locale.US, "%.1f", it)} km/L" } ?: "—",
+                if (refills.isNotEmpty()) "${refills.size} refills" else "No refills",
+                if (avgMileage != null) EcoGreen else TextMuted,
+            )
+            KpiTile(
+                Modifier.weight(1f),
+                "Est. Range",
+                if (fuelBars > 0) "$estRange km" else "—",
+                if (fuelBars > 0) "${fuelPct.toInt()}% fuel" else "Offline",
+                TextMuted,
+            )
             KpiTile(Modifier.weight(1f), "Today's Ride", "${String.format(Locale.US, "%.1f", todayKm)} km", null, TextMuted)
             KpiTile(Modifier.weight(1f), "Odometer", if (odoKm > 0f) "${odoKm.toInt()} km" else "—", null, TextMuted)
         }
@@ -169,7 +187,7 @@ fun AnalyticsScreen() {
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text("Fuel & Refill Analysis", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text("${refills.size} Logged Fill-Ups • $syncStatus", color = TextMuted, fontSize = 12.sp)
+                        Text("${refills.size} Logged Fill-Ups", color = TextMuted, fontSize = 12.sp)
                     }
                 }
 
@@ -189,18 +207,17 @@ fun AnalyticsScreen() {
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("${String.format(Locale.US, "%.1f", avgMileage)} km/L", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("Avg Mileage", color = TextMuted, fontSize = 11.sp)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            if (fuelBars > 0) "Current Tank: ${String.format(Locale.US, "%.1f", tankLiters)}L / 5.0L" else "Current Tank: — / 5.0L",
+                            color = Color.White, fontSize = 12.sp,
+                        )
+                        Text(if (fuelBars > 0) "${fuelPct.toInt()}%" else "—", color = EcoGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Current Tank: ${String.format(Locale.US, "%.1f", tankLiters)}L / 5.0L", color = Color.White, fontSize = 12.sp)
-                            Text("${fuelPct.toInt()}%", color = EcoGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(SubTileBg)) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(SubTileBg)) {
+                        if (fuelBars > 0) {
                             Box(
                                 Modifier.fillMaxWidth((fuelPct / 100f).coerceIn(0.02f, 1f)).fillMaxHeight()
                                     .clip(RoundedCornerShape(4.dp))
@@ -210,14 +227,16 @@ fun AnalyticsScreen() {
                     }
                 }
 
-                Text("Fuel Efficiency Trend (Last 6 Refills)", color = TextMuted, fontSize = 12.sp)
-                FuelSplineChart(segments.takeLast(6))
+                if (segments.any { it.segmentMileageKmL != null }) {
+                    Text("Fuel Efficiency Trend (Last 6 Refills)", color = TextMuted, fontSize = 12.sp)
+                    FuelSplineChart(segments.takeLast(6))
+                }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val lastR = refills.firstOrNull()
                     SubMetricTile(Modifier.weight(1f), "Last Refill", lastR?.let { "${String.format(Locale.US, "%.1f", it.liters)}L • ₹${it.costInr.toInt()}" } ?: "—")
-                    SubMetricTile(Modifier.weight(1f), "Monthly Cost", if (monthCost > 0f) "₹${monthCost.toInt()} • ₹${String.format(Locale.US, "%.2f", costPerKm)}/km" else "₹0")
-                    SubMetricTile(Modifier.weight(1f), "Projected Refill", "in ~$projRefill km")
+                    SubMetricTile(Modifier.weight(1f), "Monthly Cost", if (monthCost > 0f) "₹${monthCost.toInt()} • ₹${String.format(Locale.US, "%.2f", costPerKm)}/km" else "—")
+                    SubMetricTile(Modifier.weight(1f), "Projected Refill", if (fuelBars > 0) "in ~$projRefill km" else "—")
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,31 +267,42 @@ fun AnalyticsScreen() {
                             Text("Scooty Behavior & Riding Style", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text("Eco Score: $ecoScore / 100", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (ecoScore != null) "Eco Score: $ecoScore / 100" else "Eco Score: —",
+                            color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        )
                         Text(
                             when {
+                                ecoScore == null -> "No rides recorded yet"
                                 ecoScore >= 85 -> "Excellent Riding Profile"
                                 ecoScore >= 70 -> "Balanced Commuter"
                                 else -> "Spirited / Power Heavy"
                             },
-                            color = TextMuted, fontSize = 12.sp
+                            color = TextMuted, fontSize = 12.sp,
                         )
                     }
-                    EcoArc(ecoScore)
+                    EcoArc(ecoScore ?: 0)
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubMetricTile(Modifier.weight(1f), "Top Speed", topSpeed?.let { "$it km/h" } ?: "—")
                     SubMetricTile(Modifier.weight(1f), "Avg Speed", if (avgSpeed > 0f) "${String.format(Locale.US, "%.1f", avgSpeed)} km/h" else "—")
-                    SubMetricTile(Modifier.weight(1f), "Eco Mode Zone", "${ecoZone.toInt()}% (1–50)")
+                    SubMetricTile(Modifier.weight(1f), "Eco Mode Zone", if (latestRide != null) "${ecoZone.toInt()}% (1–50)" else "—")
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubMetricTile(Modifier.weight(1f), "Idle Time", "${String.format(Locale.US, "%.1f", idlePct)}% (ISG)")
-                    SubMetricTile(Modifier.weight(1f), "Harsh Braking", "$harshBrakes events")
-                    SubMetricTile(Modifier.weight(1f), "Smooth Accel", "${smoothAccel.toInt()}%")
+                    SubMetricTile(Modifier.weight(1f), "Idle Time", idlePct?.let { "${String.format(Locale.US, "%.1f", it)}%" } ?: "—")
+                    SubMetricTile(Modifier.weight(1f), "Harsh Braking", harshBrakes?.let { "$it events" } ?: "—")
+                    SubMetricTile(Modifier.weight(1f), "Smooth Accel", smoothAccel?.let { "${it.toInt()}%" } ?: "—")
                 }
 
-                Text("Speed Distribution: Eco (${ecoZone.toInt()}%) | Cruise (${cruiseZone.toInt()}%) | Power (${powerZone.toInt()}%)", color = TextMuted, fontSize = 11.sp)
+                Text(
+                    if (latestRide != null) {
+                        "Speed Distribution: Eco (${ecoZone.toInt()}%) | Cruise (${cruiseZone.toInt()}%) | Power (${powerZone.toInt()}%)"
+                    } else {
+                        "Speed Distribution: Connect scooter & ride to record"
+                    },
+                    color = TextMuted, fontSize = 11.sp,
+                )
                 Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
                     Box(Modifier.weight(max(1f, ecoZone)).fillMaxHeight().background(EcoGreen))
                     Box(Modifier.weight(max(1f, cruiseZone)).fillMaxHeight().background(PrimaryBlue))
@@ -309,8 +339,13 @@ fun AnalyticsScreen() {
                 val h = weeklySec / 3600
                 val m = (weeklySec % 3600) / 60
                 Text(
-                    "Total Weekly: ${weeklyKm.toInt()} km • ${h}h ${m}m • ${String.format(Locale.US, "%.1f", co2Saved)} kg CO₂ Saved",
-                    color = Color.White, fontSize = 12.sp
+                    if (allRides.isNotEmpty()) {
+                        "Total Weekly: ${weeklyKm.toInt()} km • ${h}h ${m}m • ${String.format(Locale.US, "%.1f", co2Saved)} kg CO₂ Saved"
+                    } else {
+                        "No rides recorded yet — rides auto-save when you turn off the key"
+                    },
+                    color = if (allRides.isNotEmpty()) Color.White else TextMuted,
+                    fontSize = 12.sp,
                 )
             }
         }
@@ -347,12 +382,15 @@ fun AnalyticsScreen() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1.2f)) {
                         Text("Next Service", color = TextMuted, fontSize = 11.sp)
-                        Text("Due in ${servicePred.remainingKm} km (~${servicePred.estimatedDays} Days)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(servicePred.tierLabel, color = EcoGreen, fontSize = 11.sp)
+                        Text(
+                            if (odoKm > 0f) "Due in ${servicePred.remainingKm} km (~${servicePred.estimatedDays} Days)" else "Waiting for odometer",
+                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        )
+                        Text(if (odoKm > 0f) servicePred.tierLabel else "Connect scooter", color = if (odoKm > 0f) EcoGreen else TextMuted, fontSize = 11.sp)
                     }
-                    SubMetricTile(Modifier.weight(0.9f), "Battery", "—")
-                    SubMetricTile(Modifier.weight(0.9f), "Idle RPM", "—")
-                    SubMetricTile(Modifier.weight(0.9f), "Engine Temp", if (isConnected) "Normal" else "—")
+                    SubMetricTile(Modifier.weight(0.9f), "Battery", telemetry.batteryVoltage?.let { "${String.format(Locale.US, "%.1f", it / 10f)}V" } ?: "—")
+                    SubMetricTile(Modifier.weight(0.9f), "RPM", telemetry.engineRpm?.let { "$it" } ?: "—")
+                    SubMetricTile(Modifier.weight(0.9f), "Temp", telemetry.engineTempC?.let { "$it°C" } ?: if (isConnected) "Normal" else "—")
                 }
             }
         }
