@@ -742,6 +742,13 @@ private fun HistoryAndBackupDialog(
                         Text("Import JSON", color = Color.White)
                     }
                 }
+                Button(
+                    onClick = onExportCsv,
+                    colors = ButtonDefaults.buttonColors(containerColor = EcoGreen),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Export Monthly & Daily CSV (Excel)", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(refills) { r ->
                         Surface(shape = RoundedCornerShape(12.dp), color = SubTileBg, modifier = Modifier.fillMaxWidth()) {
