@@ -41,6 +41,7 @@ data class Telemetry(
     val tripFMeters: Int? = null,         // SM1 idx 14..16, /10
     val engineRpm: Int? = null,           // SM1 idx 17..18
     val serviceDue: Boolean? = null,      // SM2 idx 4
+    val sideStandDown: Boolean? = null,   // SM2 idx 5
     /** MIL / check-engine lamp, from 0x11 diagnostics byte bit 2. */
     val milOn: Boolean? = null,
     /** Blink-code count from 0x11 byte 8 when the MIL is reporting a fault. */
@@ -102,6 +103,7 @@ internal fun Telemetry.reduce(
     frame: DecodedFrame,
     fuelLowNibble: Boolean,
     nowMillis: Long,
+    fuelBarMax: Int = Telemetry.FUEL_BAR_MAX,
 ): Telemetry {
     val cur = this
     val now = nowMillis
@@ -138,9 +140,9 @@ internal fun Telemetry.reduce(
             // to clear the previous one, not leave a stale level on screen.
             fuelBars = frame.field(Field.FUEL_LEVEL)?.toInt()
                 ?.let { if (fuelLowNibble) it and 0x0F else it }
-                ?.takeIf { it in 0..Telemetry.FUEL_BAR_MAX },
+                ?.takeIf { it in 0..fuelBarMax },
             averageSpeedKmh = frame.field(Field.AVERAGE_SPEED)?.toInt() ?: cur.averageSpeedKmh,
-            tripStatus = frame.field(Field.TRIP_STATUS)?.toInt() ?: cur.tripStatus,
+            tripStatus = (frame.field(Field.TRIP_STATUS) ?: frame.field(Field.ECONOMY_STATUS))?.toInt() ?: cur.tripStatus,
             topSpeedKmh = frame.field(Field.TOP_SPEED)?.toInt() ?: cur.topSpeedKmh,
             throttlePercent = scaled(Field.THROTTLE_POSITION, 2.0)?.toInt()
                 ?: cur.throttlePercent,
@@ -154,6 +156,8 @@ internal fun Telemetry.reduce(
         0x11 -> cur.copy(
             serviceDue = (frame.field(Field.SERVICE_REMINDER)?.toInt()?.let { it != 0 })
                 ?: cur.serviceDue,
+            sideStandDown = (frame.field(Field.SIDE_STAND_SWITCH)?.toInt()?.let { it != 0 })
+                ?: cur.sideStandDown,
             milOn = (frame.field(Field.VEHICLE_DIAGNOSTICS)?.toInt()
                 ?.let { (it and 0x04) != 0 }) ?: cur.milOn,
             milBlinkCode = frame.field(Field.MIL_BLINK_CODE)?.toInt()
@@ -440,15 +444,17 @@ object Session {
         // low nibble, the 110 family passes the raw byte through (dex-verified
         // split behind JUPITER_U566). Read it from the current driver rather
         // than hardcoding the Ntorq rule for every model.
-        val fuelLowNibble = DriverRegistry.forModel(_connection.value.model)
+        val model = _connection.value.model
+        val fuelLowNibble = DriverRegistry.forModel(model)
             .capabilities.fuelLowNibble
+        val fuelBarMax = if (model == VehicleModel.JUPITER_125) 8 else Telemetry.FUEL_BAR_MAX
         // Publish first, then fold into the ride. The old `.also` ran before
         // the assignment, so every distance update was one frame stale and
         // the last frame of a short ride was never recorded.
-        val updated = _telemetry.updateAndGet { it.reduce(frame, fuelLowNibble, now) }
+        val updated = _telemetry.updateAndGet { it.reduce(frame, fuelLowNibble, now, fuelBarMax) }
         if (frame.dataId == 0x10) {
             trackRideDistance()
-            lowFuel.next(updated.fuelBars, Telemetry.FUEL_BAR_MAX)?.let {
+            lowFuel.next(updated.fuelBars, fuelBarMax)?.let {
                 _lowFuelAlert.value = it
             }
         }

@@ -68,6 +68,7 @@ internal object JupiterFrames {
             FieldSpec(Field.FUEL_SENSOR, 2),
             FieldSpec(Field.VEHICLE_STATE_1, 3),
             FieldSpec(Field.SERVICE_REMINDER, 4),
+            FieldSpec(Field.SIDE_STAND_SWITCH, 5),
             FieldSpec(Field.VEHICLE_STATE_2, 6),
             FieldSpec(Field.SOFTWARE_VERSION, 7),
             FieldSpec(Field.MIL_BLINK_CODE, 8),
