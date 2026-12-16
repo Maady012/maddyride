@@ -11,13 +11,11 @@ complexity:
   LongParameterList:
     # Composables take state and callbacks as parameters.
     ignoreAnnotated: ['Composable']
-    threshold: 10
+    functionThreshold: 10
+    constructorThreshold: 10
   LongMethod:
     ignoreAnnotated: ['Composable']
     threshold: 100
-  TooManyFunctions:
-    ignoreAnnotatedFunctions: ['Composable', 'Preview']
-    threshold: 20
   CyclomaticComplexMethod:
     threshold: 50
   NestedBlockDepth:
