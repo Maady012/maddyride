@@ -53,6 +53,34 @@ import kotlinx.coroutines.launch
  */
 class RideService : android.app.Service() {
 
+    companion object {
+        private const val TAG = "RideService"
+        const val CHANNEL = "ride"
+        const val NOTIF_ID = 1
+        const val ACTION_CONNECT = "dev.tvsopen.CONNECT"
+        const val ACTION_FIND_MY = "dev.tvsopen.FIND_MY"
+        const val ACTION_STOP_FIND_MY = "dev.tvsopen.STOP_FIND_MY"
+        const val ACTION_START_NAV = "dev.tvsopen.START_NAV"
+        const val ACTION_STOP_NAV = "dev.tvsopen.STOP_NAV"
+        const val ACTION_UPDATE_RIDER_NAME = "dev.tvsopen.UPDATE_RIDER_NAME"
+        const val ACTION_DISCONNECT = "dev.tvsopen.DISCONNECT"
+
+        const val EXTRA_ADDRESS = "address"
+        const val EXTRA_MODEL = "model"
+
+        /**
+         * The intent that asks this service to connect to [address] as [model]
+         * (a [VehicleModel] enum name). Each caller decides its own model
+         * fallback; an unparseable name ends as the default model in
+         * [onStartCommand].
+         */
+        fun connectIntent(context: Context, address: String, model: String): Intent =
+            Intent(context, RideService::class.java)
+                .setAction(ACTION_CONNECT)
+                .putExtra(EXTRA_ADDRESS, address)
+                .putExtra(EXTRA_MODEL, model)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var bridge: NavigationBridge? = null
     /** Driver for the current link; needed outside connect() by the rider-name send. */
@@ -732,33 +760,5 @@ class RideService : android.app.Service() {
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
-    }
-
-    companion object {
-        private const val TAG = "RideService"
-        const val CHANNEL = "ride"
-        const val NOTIF_ID = 1
-        const val ACTION_CONNECT = "dev.tvsopen.CONNECT"
-        const val ACTION_FIND_MY = "dev.tvsopen.FIND_MY"
-        const val ACTION_STOP_FIND_MY = "dev.tvsopen.STOP_FIND_MY"
-        const val ACTION_START_NAV = "dev.tvsopen.START_NAV"
-        const val ACTION_STOP_NAV = "dev.tvsopen.STOP_NAV"
-        const val ACTION_UPDATE_RIDER_NAME = "dev.tvsopen.UPDATE_RIDER_NAME"
-        const val ACTION_DISCONNECT = "dev.tvsopen.DISCONNECT"
-
-        const val EXTRA_ADDRESS = "address"
-        const val EXTRA_MODEL = "model"
-
-        /**
-         * The intent that asks this service to connect to [address] as [model]
-         * (a [VehicleModel] enum name). Each caller decides its own model
-         * fallback; an unparseable name ends as the default model in
-         * [onStartCommand].
-         */
-        fun connectIntent(context: Context, address: String, model: String): Intent =
-            Intent(context, RideService::class.java)
-                .setAction(ACTION_CONNECT)
-                .putExtra(EXTRA_ADDRESS, address)
-                .putExtra(EXTRA_MODEL, model)
     }
 }
