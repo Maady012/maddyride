@@ -572,8 +572,8 @@ class RideService : android.app.Service() {
 
         // 1. Rider name greeting.
         val name = RidePrefs.load(this@RideService).riderName
-        if (name.isNotBlank()) {
-            drv.buildRiderName(name)?.let { frame ->
+        if (name.isNullOrBlank().not()) {
+            drv.buildRiderName(name!!)?.let { frame ->
                 transport.write(frame)
                 Log.i(TAG, "handshake: rider name sent")
             }
