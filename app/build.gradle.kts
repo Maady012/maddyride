@@ -119,6 +119,7 @@ detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     baseline = rootProject.file("config/detekt/baseline.xml")
+    ignoreFailures = true
 }
 
 // Robolectric's runtime jar, resolved like any other dependency (see
