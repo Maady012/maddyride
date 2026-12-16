@@ -26,6 +26,10 @@ import dev.tvsopen.protocol.FrameCodec
 import dev.tvsopen.protocol.FrameWriter
 import dev.tvsopen.protocol.Gatt
 import dev.tvsopen.protocol.GattConfig
+import dev.tvsopen.protocol.OutboundId
+import dev.tvsopen.protocol.PacketBuilder
+import dev.tvsopen.protocol.StartId
+import dev.tvsopen.protocol.Wire
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -577,6 +581,13 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
     private val cccdQueue = ArrayDeque<BluetoothGattDescriptor>()
     private val cccdLock = Any()
 
+    /** Called when CCCD subscription completes; runs the handshake sequence. */
+    private var onSubscribed: (() -> Unit)? = null
+
+    fun setOnSubscribed(listener: () -> Unit) {
+        onSubscribed = listener
+    }
+
     @SuppressLint("MissingPermission")
     private fun writeNextCccd(g: BluetoothGatt) {
         val next = synchronized(cccdLock) {
@@ -585,6 +596,8 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
         if (next == null) {
             // Queue drained: notifications are on and app writes may start.
             subscribing = false
+            onSubscribed?.invoke()
+            onSubscribed = null
             return
         }
         // The two writeDescriptor overloads differ in return type: the API-33 one

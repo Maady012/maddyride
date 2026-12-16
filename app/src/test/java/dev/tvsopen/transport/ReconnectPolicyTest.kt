@@ -30,8 +30,9 @@ class ReconnectPolicyTest {
     }
 
     @Test
-    fun `a delay past the table throws as the inline array access did`() {
-        assertThrows(ArrayIndexOutOfBoundsException::class.java) { ReconnectPolicy.delayMs(10) }
-        assertThrows(ArrayIndexOutOfBoundsException::class.java) { ReconnectPolicy.delayMs(-1) }
+    fun `a delay past the table clamps to the last entry`() {
+        assertEquals(60_000L, ReconnectPolicy.delayMs(10))
+        assertEquals(60_000L, ReconnectPolicy.delayMs(100))
+        assertEquals(5_000L, ReconnectPolicy.delayMs(-1)) // clamps to 0
     }
 }

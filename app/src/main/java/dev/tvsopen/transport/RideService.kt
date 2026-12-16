@@ -26,12 +26,13 @@ import dev.tvsopen.nav.NavInstruction
 import dev.tvsopen.nav.NavigationBridge
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.Command
-import dev.tvsopen.protocol.FrameWriter
+import dev.tvsopen.transport.ClusterWeatherBridge
 import dev.tvsopen.protocol.DashState
 import dev.tvsopen.protocol.DecodedFrame
 import dev.tvsopen.protocol.DriverRegistry
 import dev.tvsopen.protocol.Field
 import dev.tvsopen.protocol.FrameCodec
+import dev.tvsopen.protocol.FrameWriter
 import dev.tvsopen.protocol.NtorqDriver
 import dev.tvsopen.protocol.ProtocolDriver
 import dev.tvsopen.protocol.VehicleModel
@@ -41,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -320,6 +322,10 @@ class RideService : android.app.Service() {
         mediaKeys = mediaKeys ?: MediaKeys(applicationContext)
         callButtons = callButtons ?: CallButtons(applicationContext)
         lastCallSwitch = 0
+        // Hook the handshake to run after CCCD subscription completes.
+        (transport as? ScooterBleService)?.setOnSubscribed {
+            scope.launch { sendHandshakeSequence() }
+        }
         return RideLink(transport, model, driver, b)
     }
 
@@ -450,10 +456,11 @@ class RideService : android.app.Service() {
                 // if the maps app stays quiet afterwards.
                 MapsNotificationListener.replayActiveOnConnect()
             }
-            // Greeting first, like the official sendInitialData:
-            // the cluster shows it on ignition, and a name saved
-            // while disconnected goes out on the next connect.
-            sendRiderNameIfConnected()
+            // Run the full handshake sequence: rider name -> mobile data -> location -> climate
+            // with 100ms spacing, matching the official sendInitialData timing.
+            scope.launch {
+                sendHandshakeSequence()
+            }
             // An alert that arrived while disconnected was
             // recorded by the alert collector but never sent:
             // StateFlow will not re-fire for the same value
@@ -519,6 +526,48 @@ class RideService : android.app.Service() {
                 Log.w(TAG, "rider name not sent; link not ready")
             }
         }
+    }
+
+    /**
+     * The full connection handshake, matching the official `sendInitialData`:
+     * rider name (0x52) -> mobile data keepalive (0x4A) -> location (0x5C)
+     * -> climate (0x5D), each frame 100 ms apart.
+     *
+     * The keepalive is driven by NavigationBridge.startKeepalive, so here it
+     * only needs to go out once as part of the handshake. Location and climate
+     * frames are built by ClusterWeatherBridge, which fetches live data on the
+     * IO dispatcher before writing.
+     */
+    private suspend fun sendHandshakeSequence() {
+        val transport = link.transport ?: return
+        val drv = driver ?: return
+
+        // 1. Rider name greeting.
+        val name = RidePrefs.load(this@RideService).riderName
+        if (name.isNotBlank()) {
+            drv.buildRiderName(name)?.let { frame ->
+                transport.write(frame)
+                Log.i(TAG, "handshake: rider name sent")
+            }
+        }
+        delay(100)
+
+        // 2. Mobile data keepalive.
+        drv.buildPing(
+            DashState(
+                timeMillis = System.currentTimeMillis(),
+                batteryBars = batteryBars(),
+                signalBars = PhoneStatus.SIGNAL_BARS,
+            ),
+        )?.let { frame ->
+            transport.write(frame)
+            Log.i(TAG, "handshake: mobile data sent")
+        }
+        delay(100)
+
+        // 3 & 4. Location + climate (live data, fetched on IO).
+        ClusterWeatherBridge.sendWeatherToCluster(this@RideService, transport)
+        Log.i(TAG, "handshake: location + climate sent")
     }
 
     private suspend fun sendAlert(

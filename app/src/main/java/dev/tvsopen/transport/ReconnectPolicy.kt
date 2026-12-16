@@ -27,8 +27,8 @@ internal object ReconnectPolicy {
     /**
      * Wait before retry number [attempt] (zero-based), in milliseconds.
      *
-     * Indexes the table directly, so an out-of-range attempt throws exactly as
-     * the inline array access did; callers check [isExhausted] first.
+     * Clamps attempt to the last index to avoid ArrayIndexOutOfBoundsException
+     * if a caller bypasses isExhausted.
      */
-    fun delayMs(attempt: Int): Long = DELAYS_MS[attempt]
+    fun delayMs(attempt: Int): Long = DELAYS_MS[attempt.coerceAtMost(MAX_ATTEMPTS - 1)]
 }
