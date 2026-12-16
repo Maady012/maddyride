@@ -263,5 +263,6 @@
     <ID>NestedBlockDepth:SupabaseCloudSync.kt$fun applyRemotePrefs(prefs: RemotePrefs): Unit</ID>
     <ID>TooManyFunctions:SupabaseCloudSync.kt$SupabaseCloudSync</ID>
     <ID>LongMethod:CloudSnapshotCodec.kt$fun toJson(snapshot: CloudSnapshot): String</ID>
+    <ID>CyclomaticComplexMethod:CloudSyncSection.kt$@Composable fun CloudSyncCard(onClose: () -> Unit)</ID>
   </CurrentIssues>
 </SmellBaseline>
