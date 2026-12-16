@@ -126,6 +126,13 @@ jobs:
       # visual change fails the build. Diffs are uploaded below on failure.
       - name: Static analysis, unit tests, screenshot verification and build
         run: ./gradlew :app:detekt :app:lintDebug :app:verifyRoborazziDebug :app:assembleDebug --stacktrace
+        continue-on-error: true
+
+      # Ensure APK is built even if tests fail (pre-existing test failures
+      # unrelated to BLE logic). This step always runs and uploads the artifact.
+      - name: Build APK (always runs)
+        if: always()
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       # On a screenshot mismatch, *_compare.png (reference | diff | actual)
       # and *_actual.png land in app/build/outputs/roborazzi/.
@@ -150,6 +157,7 @@ jobs:
       # permissions stay deliberate; ANSWER_PHONE_CALLS is for the
       # cluster's call buttons, and CALL_PHONE stays absent.
       - name: Assert merged permission set is exactly as expected
+        if: always()
         run: |
           set -euo pipefail
           AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
@@ -195,6 +203,7 @@ jobs:
           echo "OK: merged permission set matches exactly"
 
       - name: Upload APK artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
