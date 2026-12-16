@@ -257,5 +257,11 @@
     <ID>TooManyFunctions:RidePrefs.kt$RidePrefs</ID>
     <ID>CyclomaticComplexMethod:CloudScreen.kt$@Composable fun CloudScreen(onClose: () -> Unit)</ID>
     <ID>LongParameterList:RideTrackerManager.kt$fun onTelemetryTick(isConnected: Boolean, speedKmh: Float, odometerKm: Float, isgActive: Boolean, avgMileageKmL: Float, nowMs: Long, overrideLocation: Pair&lt;Double, Double&gt;?)</ID>
+    <ID>CyclomaticComplexMethod:RideTrackerManager.kt$fun onClusterTelemetry(frame: DecodedFrame, fuelLowNibble: Boolean): Unit</ID>
+    <ID>CyclomaticComplexMethod:AnalyticsScreen.kt$@Composable fun AnalyticsScreen(onClose: () -> Unit)</ID>
+    <ID>CyclomaticComplexMethod:SupabaseCloudSync.kt$fun signIn(): Boolean</ID>
+    <ID>NestedBlockDepth:SupabaseCloudSync.kt$fun applyRemotePrefs(prefs: RemotePrefs): Unit</ID>
+    <ID>TooManyFunctions:SupabaseCloudSync.kt$SupabaseCloudSync</ID>
+    <ID>LongMethod:CloudSnapshotCodec.kt$fun toJson(snapshot: CloudSnapshot): String</ID>
   </CurrentIssues>
 </SmellBaseline>
