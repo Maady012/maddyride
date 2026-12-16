@@ -550,7 +550,7 @@ class RideService : android.app.Service() {
                 Log.i(TAG, "handshake: rider name sent")
             }
         }
-        delay(100)
+        delay(HANDSHAKE_FRAME_DELAY_MS)
 
         // 2. Mobile data keepalive.
         drv.buildPing(
@@ -563,11 +563,15 @@ class RideService : android.app.Service() {
             transport.write(frame)
             Log.i(TAG, "handshake: mobile data sent")
         }
-        delay(100)
+        delay(HANDSHAKE_FRAME_DELAY_MS)
 
         // 3 & 4. Location + climate (live data, fetched on IO).
         ClusterWeatherBridge.sendWeatherToCluster(this@RideService, transport)
         Log.i(TAG, "handshake: location + climate sent")
+    }
+
+    companion object {
+        private const val HANDSHAKE_FRAME_DELAY_MS = 100L
     }
 
     private suspend fun sendAlert(
