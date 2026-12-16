@@ -69,7 +69,8 @@ class RideTrackerManager(
             endFuel = fb
         }
         t.engineTempC?.let { tc ->
-            peakTempC = maxOf(peakTempC ?: tc, tc)
+            // Ignore 0°C — cluster sends 0 when engine is off/cold; real temps are 60–100°C+
+            if (tc > 10) peakTempC = maxOf(peakTempC ?: tc, tc)
         }
         t.engineRpm?.let { rpm ->
             maxRpm = maxOf(maxRpm ?: rpm, rpm)
