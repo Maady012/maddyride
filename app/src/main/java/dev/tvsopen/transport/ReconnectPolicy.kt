@@ -27,8 +27,8 @@ internal object ReconnectPolicy {
     /**
      * Wait before retry number [attempt] (zero-based), in milliseconds.
      *
-     * Clamps attempt to the last index to avoid ArrayIndexOutOfBoundsException
-     * if a caller bypasses isExhausted.
+     * Clamps attempt to the valid index range to avoid ArrayIndexOutOfBoundsException
+     * if a caller bypasses isExhausted or passes a negative attempt.
      */
-    fun delayMs(attempt: Int): Long = DELAYS_MS[attempt.coerceAtMost(MAX_ATTEMPTS - 1)]
+    fun delayMs(attempt: Int): Long = DELAYS_MS[attempt.coerceIn(0, MAX_ATTEMPTS - 1)]
 }
