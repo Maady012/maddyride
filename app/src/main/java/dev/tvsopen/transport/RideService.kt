@@ -68,6 +68,8 @@ class RideService : android.app.Service() {
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_MODEL = "model"
 
+        private const val HANDSHAKE_FRAME_DELAY_MS = 100L
+
         /**
          * The intent that asks this service to connect to [address] as [model]
          * (a [VehicleModel] enum name). Each caller decides its own model
@@ -596,10 +598,6 @@ class RideService : android.app.Service() {
         // 3 & 4. Location + climate (live data, fetched on IO).
         ClusterWeatherBridge.sendWeatherToCluster(this@RideService, transport)
         Log.i(TAG, "handshake: location + climate sent")
-    }
-
-    companion object {
-        private const val HANDSHAKE_FRAME_DELAY_MS = 100L
     }
 
     private suspend fun sendAlert(
