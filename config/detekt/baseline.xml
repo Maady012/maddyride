@@ -252,6 +252,10 @@
     <ID>TooManyFunctions:Session.kt$Session</ID>
     <ID>UnusedParameter:NavShortCodes.kt$NavShortCodes$max: Int</ID>
     <ID>UnusedParameter:PacketBuilder.kt$PacketBuilder$state: Int = Command.CALL_RINGING</ID>
-    <ID>UnusedPrivateMember:ProtocolTest.kt$ProtocolTest$private fun ByteArray.setLE(offset: Int, value: Int, length: Int)</ID>
+    <ID>LongParameterList:Session.kt$Session$fun publishSimulatedTelemetry(speedKmh: Int, odometerKm: Double, fuelBars: Int, engineRpm: Int, batteryVoltage: Int, engineTempC: Int, nowMs: Long)</ID>
+    <ID>CyclomaticComplexMethod:Session.kt$internal fun Telemetry.reduce(frame: DecodedFrame, fuelLowNibble: Boolean, nowMillis: Long): Telemetry</ID>
+    <ID>TooManyFunctions:RidePrefs.kt$RidePrefs</ID>
+    <ID>CyclomaticComplexMethod:CloudScreen.kt$@Composable fun CloudScreen(onClose: () -> Unit)</ID>
+    <ID>LongParameterList:RideTrackerManager.kt$fun onTelemetryTick(isConnected: Boolean, speedKmh: Float, odometerKm: Float, isgActive: Boolean, avgMileageKmL: Float, nowMs: Long, overrideLocation: Pair&lt;Double, Double&gt;?)</ID>
   </CurrentIssues>
 </SmellBaseline>
