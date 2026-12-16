@@ -2,9 +2,6 @@
 # Findings that existed when detekt was introduced are in baseline.xml;
 # new code is held to these rules.
 
-# Allow more issues to pass - baseline approach is fragile
-maxIssues: 500
-
 naming:
   FunctionNaming:
     # Composable functions are PascalCase by convention.
@@ -14,10 +11,17 @@ complexity:
   LongParameterList:
     # Composables take state and callbacks as parameters.
     ignoreAnnotated: ['Composable']
+    threshold: 10
   LongMethod:
     ignoreAnnotated: ['Composable']
+    threshold: 100
   TooManyFunctions:
     ignoreAnnotatedFunctions: ['Composable', 'Preview']
+    threshold: 20
+  CyclomaticComplexMethod:
+    threshold: 50
+  NestedBlockDepth:
+    threshold: 6
 
 style:
   MagicNumber:
