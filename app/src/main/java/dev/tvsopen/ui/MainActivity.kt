@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.protocol.VehicleModel
+import dev.tvsopen.transport.ConnectionState
 import dev.tvsopen.transport.RideService
 import dev.tvsopen.transport.ScooterPairing
 import dev.tvsopen.transport.ScooterScanner
@@ -97,7 +98,18 @@ class MainActivity : AppCompatActivity() {
         onAutoConnectChange = { enabled ->
             viewModel.setAutoConnect(enabled)
             if (enabled) {
-                RidePrefs.load(this).lastAddress?.let { association.setUp(it, force = true) }
+                val prefs = RidePrefs.load(this)
+                prefs.lastAddress?.let { addr ->
+                    association.setUp(addr, force = true)
+                    if (viewModel.connection.value.state == ConnectionState.DISCONNECTED &&
+                        permissions.hasBlePermission()
+                    ) {
+                        val model = prefs.lastModelId
+                            ?.let { runCatching { VehicleModel.valueOf(it) }.getOrNull() }
+                            ?: VehicleModel.DEFAULT_MODEL
+                        service.connect(addr, model, passive = true)
+                    }
+                }
             } else {
                 association.stopObserving()
             }

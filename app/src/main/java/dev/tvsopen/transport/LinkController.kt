@@ -148,6 +148,7 @@ internal class LinkController(
     private val scheduler: LinkScheduler,
     private val host: LinkHost,
     private val log: LinkLog = RideServiceLog,
+    private val passiveAutoConnect: () -> Boolean = { false },
 ) {
     /** The one transport, created by the first [connect] and reused by every later one. */
     var transport: ClusterTransport? = null
@@ -185,7 +186,7 @@ internal class LinkController(
      * silence, because `transport.connect` itself only returns a Boolean and a
      * SecurityException from `connectGatt` would otherwise kill the service.
      */
-    fun connect(address: String, model: VehicleModel): Boolean {
+    fun connect(address: String, model: VehicleModel, passive: Boolean = false): Boolean {
         // Presence callbacks and the activity's launch auto-connect may race or
         // repeat while a link is already live. Replacing its linkJob would stop
         // the existing collectors and keepalives before transport.connect
@@ -252,11 +253,17 @@ internal class LinkController(
         host.rememberConnection(address, model)
 
         host.publish(ConnectionState.CONNECTING, model, address)
-        log.i("connecting to ${model.displayName} at $address")
-        host.notify("Connecting to ${model.displayName}…")
+        log.i(
+            if (passive) "waiting passively for ${model.displayName} at $address"
+            else "connecting to ${model.displayName} at $address",
+        )
+        host.notify(
+            if (passive) "Waiting for ${model.displayName}…"
+            else "Connecting to ${model.displayName}…",
+        )
 
         val started = try {
-            transport.connect(address)
+            transport.connect(address, autoConnect = passive)
         } catch (e: SecurityException) {
             log.e("connect refused (permission?): ${e.message}")
             false
@@ -322,6 +329,11 @@ internal class LinkController(
         if (tearingDown || switchingConnection) return
         if (reconnectJob?.isActive == true) return
         if (ReconnectPolicy.isExhausted(reconnectAttempt)) {
+            if (passiveAutoConnect()) {
+                log.i("active retries exhausted; switching to passive BLE auto-connect")
+                connect(address, model, passive = true)
+                return
+            }
             log.w("giving up after ${ReconnectPolicy.MAX_ATTEMPTS} reconnect attempts; waiting on CompanionDeviceService")
             return
         }

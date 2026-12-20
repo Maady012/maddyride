@@ -28,7 +28,7 @@ class BootReceiver : BroadcastReceiver() {
         ) return
 
         val prefs = RidePrefs.load(context)
-        if (!prefs.resumeOnBoot) {
+        if (!prefs.resumeOnBoot && !prefs.autoConnect) {
             Log.i(TAG, "boot: not resuming, user has not opted in")
             return
         }
@@ -40,7 +40,8 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        Log.i(TAG, "boot: resuming ride service to $address (sdk ${Build.VERSION.SDK_INT})")
+        val passive = !prefs.resumeOnBoot && prefs.autoConnect
+        Log.i(TAG, "boot: resuming ride service to $address (passive=$passive, sdk ${Build.VERSION.SDK_INT})")
         // startForegroundService, not startService: this is a background start
         // and the service must already be foreground by the time onCreate runs
         // or Android throws. Passing the address along matters — after a reboot
@@ -52,6 +53,7 @@ class BootReceiver : BroadcastReceiver() {
                     context,
                     address,
                     prefs.lastModelId ?: VehicleModel.DEFAULT_MODEL.name,
+                    passive = passive,
                 ),
             )
         }.onFailure {

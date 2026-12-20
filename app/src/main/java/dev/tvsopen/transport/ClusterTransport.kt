@@ -35,5 +35,11 @@ interface ClusterTransport : FrameWriter {
 
     fun connect(address: String): Boolean
 
+    /**
+     * Connect with optional BLE [autoConnect] (controller-level background wait
+     * without a short timeout). Defaults to [connect] for fakes.
+     */
+    fun connect(address: String, autoConnect: Boolean): Boolean = connect(address)
+
     suspend fun disconnect()
 }

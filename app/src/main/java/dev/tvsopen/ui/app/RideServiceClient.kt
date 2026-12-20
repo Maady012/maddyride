@@ -54,9 +54,9 @@ internal class RideServiceClient(context: Context) {
     }
 
     /** Start the service on a link to [address]. The caller has checked Bluetooth. */
-    fun connect(address: String, model: VehicleModel) {
+    fun connect(address: String, model: VehicleModel, passive: Boolean = false) {
         runCatching {
-            ctx.startForegroundService(RideService.connectIntent(ctx, address, model.name))
+            ctx.startForegroundService(RideService.connectIntent(ctx, address, model.name, passive = passive))
         }.onFailure {
             Toast.makeText(ctx, "Could not start the ride service", Toast.LENGTH_LONG).show()
         }
