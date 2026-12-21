@@ -136,6 +136,22 @@ class BehaviorSampler {
     private var posAccelSamples = 0
     private var smoothAccelSamples = 0
 
+    fun reset() {
+        totalSamples = 0
+        idleSamples = 0
+        isgSec = 0
+        ecoSamples = 0
+        cruiseSamples = 0
+        powerSamples = 0
+        topSpeed = 0
+        speedSum = 0f
+        prevSpeedKmh = null
+        lastHarshBrakeMs = -10_000L
+        harshBrakes = 0
+        posAccelSamples = 0
+        smoothAccelSamples = 0
+    }
+
     fun onTick(speedKmh: Float, isgActive: Boolean, nowMs: Long) {
         totalSamples++
         val spd = speedKmh.coerceAtLeast(0f)

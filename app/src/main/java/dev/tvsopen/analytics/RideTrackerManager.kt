@@ -19,6 +19,12 @@ class RideTrackerManager(
 ) {
     companion object {
         const val START_SPEED_KMH = 3.0f
+        const val ODO_START_DELTA_KM = 0.1f
+        const val MAX_ODO_JUMP_KM = 2.0f
+        const val MIN_RIDE_DISTANCE_KM = 0.2f
+        const val MIN_RIDE_MOVING_SEC = 30
+        const val MAX_GPS_ACCURACY_M = 25f
+        const val GPS_MAX_FIX_AGE_MS = 120_000L
         const val GPS_SAMPLE_INTERVAL_MS = 3_000L
         const val GPS_MIN_DISPLACEMENT_M = 10.0f
         const val IDLE_FINALIZE_MS = 180_000L // 3 minutes
@@ -29,6 +35,8 @@ class RideTrackerManager(
         private set
     private var startOdoKm: Float = 0f
     private var lastOdoKm: Float = 0f
+    private var lastSeenOdoKm: Float? = null
+    private var gpsDistanceM: Double = 0.0
     private var lastSampleMs: Long = 0L
     private var lastGpsMs: Long = 0L
     private var lastGpsLoc: Pair<Double, Double>? = null
@@ -107,15 +115,26 @@ class RideTrackerManager(
             return finalizeRide(avgMileageKmL, nowMs)
         }
 
+        // Odometer sanity: ignore negative resets and impossible single-tick jumps.
+        val prevOdo = lastSeenOdoKm
+        val rawDelta = if (prevOdo != null) odometerKm - prevOdo else 0f
+        val odoAccepted = prevOdo == null || (rawDelta >= 0f && rawDelta <= MAX_ODO_JUMP_KM)
+        val safeOdo = if (odoAccepted) odometerKm else (prevOdo ?: odometerKm)
+        val odoIncreased = prevOdo != null && odoAccepted && rawDelta >= ODO_START_DELTA_KM
+        lastSeenOdoKm = safeOdo
+
         if (activeRideStartMs == null) {
-            if (speedKmh > START_SPEED_KMH) {
+            if (speedKmh > START_SPEED_KMH || odoIncreased) {
                 activeRideStartMs = nowMs
-                startOdoKm = odometerKm
-                lastOdoKm = odometerKm
+                startOdoKm = if (odoIncreased && prevOdo != null) prevOdo else safeOdo
+                lastOdoKm = safeOdo
                 lastSampleMs = nowMs
                 zeroSpeedSinceMs = null
                 movingMs = 0L
                 idleMs = 0L
+                gpsDistanceM = 0.0
+                lastGpsLoc = null
+                lastGpsMs = 0L
                 startBattV = null; endBattV = null
                 startFuel = null; endFuel = null
                 peakTempC = null; maxRpm = null
@@ -125,13 +144,14 @@ class RideTrackerManager(
                 seenServiceDue = false; seenMilOn = false
                 lastMilBlink = null; seenSideStand = false
                 pendingWaypoints.clear()
+                sampler.reset()
                 startGpsUpdates()
             } else {
                 return null
             }
         }
 
-        lastOdoKm = max(lastOdoKm, odometerKm)
+        if (odoAccepted) lastOdoKm = max(lastOdoKm, safeOdo)
         val dtMs = (nowMs - lastSampleMs).coerceIn(0L, 10_000L)
         if (speedKmh > 1f) {
             movingMs += dtMs
@@ -170,20 +190,25 @@ class RideTrackerManager(
         } else {
             val c = ctx ?: return
             val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-            val loc: Location = liveLocation ?: try {
-                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                    ?: return
-            } catch (_: SecurityException) {
-                return
-            }
+            val loc: Location? = liveLocation?.takeIf { isGoodFix(it, nowMs) }
+                ?: try {
+                    listOfNotNull(
+                        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER),
+                        lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER),
+                    ).filter { isGoodFix(it, nowMs) }.maxByOrNull { it.time }
+                } catch (_: SecurityException) {
+                    null
+                }
+            if (loc == null) return
             loc.latitude to loc.longitude
         }
         val prev = lastGpsLoc
         if (prev != null && overrideLocation == null) {
             val res = FloatArray(1)
             Location.distanceBetween(prev.first, prev.second, latLon.first, latLon.second, res)
+            if (res[0] > 500f) return // GPS teleport spike — drop it
             if (res[0] < GPS_MIN_DISPLACEMENT_M && (nowMs - lastGpsMs) < GPS_SAMPLE_INTERVAL_MS) return
+            gpsDistanceM += res[0]
         }
         lastGpsLoc = latLon
         lastGpsMs = nowMs
@@ -200,6 +225,12 @@ class RideTrackerManager(
         )
     }
 
+    private fun isGoodFix(loc: Location, nowMs: Long): Boolean {
+        if (!loc.hasAccuracy() || loc.accuracy > MAX_GPS_ACCURACY_M) return false
+        val age = nowMs - loc.time
+        return age in -5_000L..GPS_MAX_FIX_AGE_MS
+    }
+
     fun finalizeRide(avgMileageKmL: Float = 48.0f, nowMs: Long = System.currentTimeMillis()): RideSessionEntity? {
         val startMs = activeRideStartMs ?: return null
         activeRideStartMs = null
@@ -207,7 +238,21 @@ class RideTrackerManager(
 
         val snap = sampler.snapshot()
         val durationSec = max(1, ((nowMs - startMs) / 1000L).toInt())
-        val distKm = max(0f, lastOdoKm - startOdoKm)
+        val odoDistKm = max(0f, lastOdoKm - startOdoKm)
+        val gpsDistKm = (gpsDistanceM / 1000.0).toFloat()
+        val distKm = if (odoDistKm >= 0.05f) odoDistKm else gpsDistKm
+        val movingSec = (movingMs / 1000L).toInt()
+
+        // Micro-ride guard: discard parking shuffles / ghost fragments.
+        if (distKm < MIN_RIDE_DISTANCE_KM || movingSec < MIN_RIDE_MOVING_SEC) {
+            pendingWaypoints.clear()
+            sampler.reset()
+            gpsDistanceM = 0.0
+            lastGpsLoc = null
+            lastGpsMs = 0L
+            return null
+        }
+
         val safeMileage = max(15f, avgMileageKmL)
         val estFuel = distKm / safeMileage
         val estCost = estFuel * DEFAULT_FUEL_PRICE_INR
@@ -217,7 +262,7 @@ class RideTrackerManager(
             startTimeMs = startMs,
             endTimeMs = nowMs,
             durationSec = durationSec,
-            movingSec = (movingMs / 1000L).toInt(),
+            movingSec = movingSec,
             idleSec = (idleMs / 1000L).toInt(),
             isgActiveSec = snap.isgActiveSec,
             distanceKm = distKm,

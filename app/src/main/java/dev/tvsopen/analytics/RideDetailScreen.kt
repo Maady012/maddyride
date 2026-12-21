@@ -152,6 +152,15 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                 RouteTraceCanvas(wps)
             }
 
+            // Speed Timeline (every ~3s GPS sample)
+            SpeedTimelineChart(wps)
+
+            // Per-Minute Analysis
+            PerMinuteSplitCard(wps)
+
+            // Speed Distribution Histogram
+            SpeedHistogramCard(wps)
+
             // 4-Tile Ride Metrics Grid
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailMetricTile(Modifier.weight(1f), "Distance", "${String.format(Locale.US, "%.1f", r.distanceKm)} km")
@@ -234,6 +243,9 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                     DetailMetricListRow("Engine Temp", r.peakEngineTempStatus)
                 }
             }
+
+            // Auto-analyzed Ride Insights
+            RideInsightsCard(r, wps)
         }
     }
 }

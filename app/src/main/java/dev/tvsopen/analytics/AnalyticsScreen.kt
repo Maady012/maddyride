@@ -242,6 +242,9 @@ fun AnalyticsScreen() {
             }
         }
 
+        // All-Time Collective Dashboard (totals, weekday heatmap, records)
+        AllTimeDashboardCard(allRides)
+
         // Auto-Refill Confirmation Banner
         if (unconfirmed.isNotEmpty()) {
             val u = unconfirmed.first()

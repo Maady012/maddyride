@@ -170,6 +170,28 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
         refresh()
     }
 
+    /** Removes ghost micro-rides saved before the micro-ride guard existed. */
+    suspend fun deleteGhostRides(): Int {
+        val db = helper.writableDatabase
+        var removed = 0
+        db.beginTransaction()
+        try {
+            val ids = mutableListOf<Long>()
+            db.rawQuery("SELECT id FROM ride_sessions WHERE distanceKm < 0.2 AND movingSec < 30", null).use { c ->
+                while (c.moveToNext()) ids.add(c.getLong(0))
+            }
+            for (id in ids) {
+                db.delete("ride_waypoints", "rideId=?", arrayOf(id.toString()))
+                removed += db.delete("ride_sessions", "id=?", arrayOf(id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (removed > 0) refresh()
+        return removed
+    }
+
     suspend fun getAllRefillsOnce(): List<RefillEntity> = queryRefills()
     suspend fun getAllRidesOnce(): List<RideSessionEntity> = queryRides()
     fun getWaypointsForRideOnce(rideId: Long): List<RideWaypointEntity> = queryWaypoints(rideId)

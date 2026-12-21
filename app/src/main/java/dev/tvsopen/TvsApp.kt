@@ -51,6 +51,9 @@ class TvsApp : Application() {
         fuelDetector = FuelJumpDetector(this, analyticsDao)
         rideTracker = RideTrackerManager(this, analyticsDao, appScope)
 
+        // One-time cleanup: drop ghost micro-rides saved before the micro-ride guard.
+        appScope.launch { runCatching { analyticsDao.deleteGhostRides() } }
+
         suspend fun currentAvgMileage(): Float {
             val refills = analyticsDao.getAllRefillsOnce().sortedBy { it.timestamp }
             val segs = AnalyticsCalculator.computeSegments(refills)
@@ -59,12 +62,17 @@ class TvsApp : Application() {
 
         appScope.launch {
             Session.telemetry.collect { t ->
+                val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
+                val connected = Session.connection.value.state == ConnectionState.CONNECTED
+
+                // Always capture cluster telemetry (battery, temp, fuel, rpm, etc.)
+                // even when stationary — this fixes blank Ride Details fields on connect
+                rideTracker.onClusterTelemetry(t)
+
                 val odo = t.odometerKm ?: return@collect
                 RidePrefs.load(this@TvsApp).lastOdometerKm = odo.toFloat()
                 val spd = t.speedKmh ?: return@collect
-                val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
-                val connected = Session.connection.value.state == ConnectionState.CONNECTED
-                rideTracker.onClusterTelemetry(t)
+
                 rideTracker.onTelemetryTick(
                     isConnected = connected,
                     speedKmh = spd.toFloat(),
