@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tvsopen.session.Session
+import dev.tvsopen.session.Telemetry
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -114,7 +115,7 @@ fun AnalyticsScreen() {
     val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) }
     val effMileage = avgMileage ?: 45.0f
     val fuelBars = telemetry.fuelBars ?: 0
-    val fuelPct = (fuelBars.coerceIn(0, 8) / 8f) * 100f
+    val fuelPct = (fuelBars.coerceIn(0, Telemetry.FUEL_BAR_MAX) / Telemetry.FUEL_BAR_MAX.toFloat()) * 100f
     val tankLiters = AnalyticsCalculator.currentTankLiters(fuelPct)
     val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
     val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
@@ -517,7 +518,7 @@ fun AnalyticsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubMetricTile(Modifier.width(64.dp), "Batt", telemetry.batteryVoltage?.let { "${String.format(Locale.US, "%.1f", it / 10f)}V" } ?: "—")
                     SubMetricTile(Modifier.width(60.dp), "RPM", telemetry.engineRpm?.let { "$it" } ?: "—")
-                    SubMetricTile(Modifier.width(64.dp), "Temp", telemetry.engineTempC?.let { "$it°C" } ?: if (isConnected) "OK" else "—")
+                    SubMetricTile(Modifier.width(64.dp), "Fuel", telemetry.fuelBars?.let { "$it/${Telemetry.FUEL_BAR_MAX}" } ?: "—")
                 }
             }
         }

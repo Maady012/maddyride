@@ -534,7 +534,7 @@ class LinkControllerTest {
     }
 
     @Test
-    fun `exhausted retries switch to passive BLE auto-connect when enabled`() {
+    fun `auto-connect drop does two quick active retries then waits passively`() {
         val passiveLink = LinkController(
             newTransport = { transport },
             scheduler = sched,
@@ -546,15 +546,82 @@ class LinkControllerTest {
         sched.runCurrent()
         transport.gattConnected()
         sched.runCurrent()
+        host.clear()
+        // The scooter was switched off: every active attempt is refused.
+        transport.refuseConnect = true
         transport.drop()
         sched.runCurrent()
-        // All 10 active retries fail to connect (time out or refused)
-        transport.refuseConnect = true
-        sched.advanceBy(435_000)
-        // Now allow the passive connectGatt(..., autoConnect = true)
-        transport.refuseConnect = false
-        sched.advanceBy(1_000)
+        sched.advanceTo(5_000) // retry 1 (active) at 5 s
+        sched.advanceTo(15_000) // retry 2 (active) at 15 s, then passive
         assertTrue(host.events.any { "switching to passive BLE auto-connect" in it })
-        assertTrue(transport.connectAutoFlags.last())
+        assertEquals(listOf(false, false, true), transport.connectAutoFlags)
+        // Seconds, not the 7+ minutes the 10-attempt backoff took.
+        assertTrue(host.events.none { "reconnect 3/10" in it })
+    }
+
+    @Test
+    fun `a passive wait is re-armed by its watchdog and cancelled once connected`() {
+        val passiveLink = LinkController(
+            newTransport = { transport },
+            scheduler = sched,
+            host = host,
+            log = host,
+            passiveAutoConnect = { true },
+        )
+        assertTrue(passiveLink.connect(a, race, passive = true))
+        sched.runCurrent()
+        assertEquals(listOf(true), transport.connectAutoFlags)
+        // The stack silently dropped the passive registration: no callback ever.
+        sched.advanceBy(180_000)
+        assertTrue(host.events.any { "passive wait watchdog fired; re-arming BLE auto-connect" in it })
+        assertEquals(1, transport.disconnects)
+        assertEquals(listOf(true, true), transport.connectAutoFlags)
+        // The scooter comes on hours later; the re-armed wait catches it.
+        transport.gattConnected()
+        sched.runCurrent()
+        assertEquals(ConnectionState.CONNECTED, transport.state.value)
+        val connects = transport.connects.size
+        sched.advanceBy(600_000)
+        assertEquals("a live link must not be re-armed", connects, transport.connects.size)
+        assertEquals(ConnectionState.CONNECTED, transport.state.value)
+    }
+
+    @Test
+    fun `a failed passive connect re-arms passively instead of active retries`() {
+        val passiveLink = LinkController(
+            newTransport = { transport },
+            scheduler = sched,
+            host = host,
+            log = host,
+            passiveAutoConnect = { true },
+        )
+        transport.refuseConnect = true
+        assertFalse(passiveLink.connect(a, race, passive = true))
+        sched.runCurrent()
+        assertTrue(host.events.any { "connect not started" in it })
+        transport.refuseConnect = false
+        sched.advanceBy(30_000)
+        assertEquals(listOf(true, true), transport.connectAutoFlags)
+        assertEquals(ConnectionState.CONNECTING, transport.state.value)
+    }
+
+    @Test
+    fun `an active connect replaces a passive wait`() {
+        val passiveLink = LinkController(
+            newTransport = { transport },
+            scheduler = sched,
+            host = host,
+            log = host,
+            passiveAutoConnect = { true },
+        )
+        assertTrue(passiveLink.connect(a, race, passive = true))
+        sched.runCurrent()
+        host.clear()
+        assertTrue(passiveLink.connect(a, race))
+        sched.runCurrent()
+        assertTrue(host.events.any { "active connect requested while waiting passively" in it })
+        assertEquals(1, transport.disconnects)
+        assertEquals(listOf(true, false), transport.connectAutoFlags)
+        assertEquals(ConnectionState.CONNECTING, transport.state.value)
     }
 }

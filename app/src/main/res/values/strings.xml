@@ -57,6 +57,10 @@
     <string name="more_connection_disconnect">Disconnect</string>
     <string name="more_auto_connect_title">Auto-connect near vehicle</string>
     <string name="more_auto_connect_body">Android 12+: connect when the paired cluster becomes reachable, without opening the app.</string>
+    <string name="more_background_auto_connect_title">Background connection</string>
+    <string name="more_background_auto_connect_ok">Allowed — Android can wake TVSRide when the scooter powers on, even with the screen off.</string>
+    <string name="more_background_auto_connect_missing">Not allowed — Android may not wake TVSRide while the screen is off. Tap Allow and confirm the system prompt.</string>
+    <string name="more_background_auto_connect_allow">Allow</string>
 
     <!-- Permissions -->
     <string name="more_notif_access_receiving">Notification access: granted and receiving</string>

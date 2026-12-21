@@ -33,8 +33,12 @@ internal class CompanionAssociation(private val activity: ComponentActivity) {
             val address = pendingAddress
             pendingAddress = null
             if (result.resultCode == Activity.RESULT_OK && address != null) {
+                prefs.companionAssociated = address
                 startObserving(address)
             } else {
+                // "" records a deliberate decline, so setUp does not treat the
+                // missing association as lost and nag on every launch.
+                if (address != null) prefs.companionAssociated = ""
                 Log.w(TAG, "vehicle association was not completed")
             }
             afterAssociation?.invoke()
@@ -43,7 +47,9 @@ internal class CompanionAssociation(private val activity: ComponentActivity) {
 
     private val prefs: RidePrefs get() = RidePrefs.load(activity)
 
-    private fun isAssociated(address: String): Boolean {
+    /** True when Android currently holds a companion association for [address]. */
+    fun isAssociated(address: String?): Boolean {
+        if (address.isNullOrBlank()) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         val cdm = activity.getSystemService(CompanionDeviceManager::class.java) ?: return false
         return runCatching {
@@ -98,14 +104,30 @@ internal class CompanionAssociation(private val activity: ComponentActivity) {
             return
         }
         if (isAssociated(address)) {
+            prefs.companionAssociated = address
             startObserving(address)
             then()
             return
         }
+        // The association used to exist and the system has since removed it
+        // (app data cleared, revoked in system settings, device forgotten).
+        // The "already asked" mark must not block re-requesting in that case:
+        // without a live association Android never calls
+        // VehiclePresenceService.onDeviceAppeared, so presence auto-connect is
+        // silently dead while the switch still reads On.
+        val associated = prefs.companionAssociated
+        val legacyAsked = associated == null && address in prefs.companionAsked
+        val associationLost = legacyAsked ||
+            (!associated.isNullOrBlank() && associated.equals(address, ignoreCase = true))
+        if (associationLost) {
+            Log.i(TAG, "vehicle association for $address is gone; asking again")
+            prefs.companionAssociated = null
+            prefs.companionAsked = prefs.companionAsked - address
+        }
         // The system dialog was already shown and declined. Do not nag on
         // every launch; toggling Auto-connect on in More deliberately
         // retries (force), and transient failures clear the asked mark.
-        if (!force && address in prefs.companionAsked) {
+        if (!force && !associationLost && address in prefs.companionAsked) {
             Log.i(TAG, "association already asked for $address; not repeating")
             then()
             return

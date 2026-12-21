@@ -38,6 +38,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+import dev.tvsopen.session.Telemetry
 
 private val BgOled = Color(0xFF0D0F12)
 private val CardBg = Color(0xFF1A1D24)
@@ -205,29 +206,19 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     DetailMetricListRow(
                         "Fuel Bars",
-                        if (r.startFuelBars != null && r.endFuelBars != null) "${r.startFuelBars} → ${r.endFuelBars} / 8" else "—",
+                        if (r.startFuelBars != null && r.endFuelBars != null) "${r.startFuelBars} → ${r.endFuelBars} / ${Telemetry.FUEL_BAR_MAX}" else "—",
                     )
                     DetailMetricListRow("Cluster km/L", r.clusterAvgKmpl?.let { "$it km/L" } ?: "—")
-                    DetailMetricListRow("DTE", r.clusterDteKm?.let { "$it km" } ?: "—")
                     DetailMetricListRow(
                         "Battery",
                         if (r.startBatteryV != null && r.endBatteryV != null) {
                             "${String.format(Locale.US, "%.1f", r.startBatteryV)}V → ${String.format(Locale.US, "%.1f", r.endBatteryV)}V"
                         } else "—",
                     )
-                    DetailMetricListRow("Engine Temp", r.peakEngineTempC?.let { "${it}°C" } ?: r.peakEngineTempStatus)
                     DetailMetricListRow("Max RPM", r.maxEngineRpm?.let { "$it RPM" } ?: "—")
-                    DetailMetricListRow("Avg Throttle", r.avgThrottlePct?.let { "${it.toInt()}%" } ?: "—")
-                    DetailMetricListRow("0–60 km/h", r.timeTo60Sec?.let { "${String.format(Locale.US, "%.1f", it)}s" } ?: "—")
-                    DetailMetricListRow("Trip F", r.tripFMeters?.let { "${String.format(Locale.US, "%.1f", it / 1000f)} km" } ?: "—")
-                    val flags = buildList {
-                        if (r.serviceDue) add("Service Due")
-                        if (r.milOn) add("MIL On" + (r.milBlinkCode?.let { " (#$it)" } ?: ""))
-                        if (r.sideStandTriggered) add("Side Stand")
-                    }
-                    if (flags.isNotEmpty()) {
+                    if (r.milOn) {
                         Spacer(Modifier.height(2.dp))
-                        Text("Cluster Flags: ${flags.joinToString(" • ")}", color = PowerOrange, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("Cluster Flags: MIL On", color = PowerOrange, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -238,9 +229,11 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                     Text("Cluster & Odometer", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     Spacer(Modifier.height(2.dp))
                     DetailMetricListRow("Odometer", "${r.startOdometerKm.toInt()} → ${r.endOdometerKm.toInt()} km")
-                    val bat = if (r.startBatteryV != null && r.endBatteryV != null) "${r.startBatteryV}V → ${r.endBatteryV}V" else "—"
+                    val bat = if (r.startBatteryV != null && r.endBatteryV != null) {
+                        "${String.format(Locale.US, "%.1f", r.startBatteryV)}V → ${String.format(Locale.US, "%.1f", r.endBatteryV)}V"
+                    } else "—"
                     DetailMetricListRow("Battery", bat)
-                    DetailMetricListRow("Engine Temp", r.peakEngineTempStatus)
+                    DetailMetricListRow("Top speed", "${r.topSpeedKmh} km/h")
                 }
             }
 

@@ -35,6 +35,8 @@ internal fun LazyListScope.connectionSection(
     onAutoConnectChange: (Boolean) -> Unit,
     onScan: () -> Unit,
     onDisconnect: () -> Unit,
+    backgroundAutoConnectAllowed: Boolean = false,
+    onAllowBackgroundAutoConnect: () -> Unit = {},
 ) {
     item { SectionLabel(stringResource(R.string.more_section_connection)) }
     item {
@@ -44,6 +46,8 @@ internal fun LazyListScope.connectionSection(
             onAutoConnectChange = onAutoConnectChange,
             onScan = onScan,
             onDisconnect = onDisconnect,
+            backgroundAutoConnectAllowed = backgroundAutoConnectAllowed,
+            onAllowBackgroundAutoConnect = onAllowBackgroundAutoConnect,
         )
     }
 }
@@ -56,6 +60,8 @@ internal fun ConnectionCard(
     onScan: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
+    backgroundAutoConnectAllowed: Boolean = false,
+    onAllowBackgroundAutoConnect: () -> Unit = {},
 ) {
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -82,6 +88,36 @@ internal fun ConnectionCard(
                 checked = autoConnect,
                 onCheckedChange = onAutoConnectChange,
             )
+            if (autoConnect) {
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.more_background_auto_connect_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(
+                                if (backgroundAutoConnectAllowed) {
+                                    R.string.more_background_auto_connect_ok
+                                } else {
+                                    R.string.more_background_auto_connect_missing
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!backgroundAutoConnectAllowed) {
+                        OutlinedButton(onClick = onAllowBackgroundAutoConnect) {
+                            Text(stringResource(R.string.more_background_auto_connect_allow))
+                        }
+                    }
+                }
+            }
         }
     }
 }

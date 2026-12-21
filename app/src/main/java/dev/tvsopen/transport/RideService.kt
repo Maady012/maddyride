@@ -332,7 +332,7 @@ class RideService : android.app.Service() {
         }
         val model = vehicleModelOrNull(prefs.lastModelId)
             ?: VehicleModel.DEFAULT_MODEL
-        val passive = !prefs.resumeOnBoot && prefs.autoConnect
+        val passive = prefs.autoConnect
         Log.i(TAG, "sticky restart; resuming $address (passive=$passive)")
         link.connect(address, model, passive = passive)
     }

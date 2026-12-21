@@ -40,7 +40,7 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        val passive = !prefs.resumeOnBoot && prefs.autoConnect
+        val passive = prefs.autoConnect
         Log.i(TAG, "boot: resuming ride service to $address (passive=$passive, sdk ${Build.VERSION.SDK_INT})")
         // startForegroundService, not startService: this is a background start
         // and the service must already be foreground by the time onCreate runs

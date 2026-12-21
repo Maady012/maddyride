@@ -177,6 +177,10 @@ internal class LinkController(
     @Volatile private var tearingDown = false
     /** Suppresses the old-link disconnect retry while a deliberate switch runs. */
     @Volatile private var switchingConnection = false
+    /** True while the current wait uses connectGatt(autoConnect = true). */
+    @Volatile private var currentPassive = false
+    /** Re-arms a passive wait that is still not connected after a while. */
+    private var passiveWatchdog: LinkTask? = null
 
     /**
      * Connect and begin streaming. Called from the UI once a scooter is picked.
@@ -197,6 +201,13 @@ internal class LinkController(
             currentState == ConnectionState.CONNECTING
         if (linkActive) {
             if (lastAddress.equals(address, ignoreCase = true) && lastModel == model) {
+                if (currentState == ConnectionState.CONNECTING && currentPassive && !passive) {
+                    // A passive wait is only listening for the cluster to
+                    // advertise. An explicit active request (scan pick, tap)
+                    // wants the link now, so replace the passive client.
+                    log.i("active connect requested while waiting passively; reconnecting actively")
+                    return restartActively(address, model)
+                }
                 log.i("connection to requested cluster already active; keeping it")
                 return true
             }
@@ -213,6 +224,8 @@ internal class LinkController(
             host.releaseWakeLock()
             reconnectJob?.cancel()
             reconnectJob = null
+            passiveWatchdog?.cancel()
+            passiveWatchdog = null
             tearingDown = false
             switchingConnection = true
             lastModel = model
@@ -239,8 +252,11 @@ internal class LinkController(
         linkJob = null
         reconnectJob?.cancel()
         reconnectJob = null
+        passiveWatchdog?.cancel()
+        passiveWatchdog = null
         reconnectAttempt = 0
         tearingDown = false
+        currentPassive = passive
         host.stopBridgeLoops()
 
         // By now the permissions the service was refused at startup have been
@@ -283,10 +299,17 @@ internal class LinkController(
             log.w("connect not started: $reason")
             host.notify("Could not start connection ($reason)")
             host.publish(ConnectionState.DISCONNECTED, model, address)
+            // A passive connect that could not even be registered (a stale
+            // client still held, the stack busy) must try again later instead
+            // of ending the background wait silently.
+            if (passive && passiveAutoConnect()) {
+                schedulePassiveWatchdog(address, model, PASSIVE_RETRY_MS)
+            }
             return false
         }
 
         linkJob = session.start { st -> onTransportState(st, model, address, session) }
+        if (passive) schedulePassiveWatchdog(address, model, PASSIVE_WATCHDOG_MS)
         return true
     }
 
@@ -304,12 +327,19 @@ internal class LinkController(
         log.d("state -> $st")
         when (st) {
             ConnectionState.CONNECTED -> {
+                // The passive wait is over: a watchdog re-arm now would close a
+                // live link.
+                passiveWatchdog?.cancel()
+                passiveWatchdog = null
+                currentPassive = false
                 // Reset at the GATT connect, before service discovery, and
                 // only when this collector sees it.
                 reconnectAttempt = 0
                 session.onConnected()
             }
             ConnectionState.DISCONNECTED -> {
+                passiveWatchdog?.cancel()
+                passiveWatchdog = null
                 session.onDisconnected()
                 scheduleReconnect(address, model)
             }
@@ -318,18 +348,42 @@ internal class LinkController(
     }
 
     /**
-     * Retry an unexpected drop with the official backoff.
+     * Retry an unexpected drop.
+     *
+     * With auto-connect on, the background path is passive BLE
+     * (`connectGatt(autoConnect = true)`): a couple of quick active attempts
+     * cover a transient drop while the cluster is still on, then the link waits
+     * for the cluster to advertise again — the scooter may be off for hours.
+     * With auto-connect off the official 10-attempt backoff runs unchanged and
+     * then stops; a deliberate disconnect never reaches here because
+     * [teardown] sets [tearingDown].
      *
      * Launched on the scheduler, not on `linkJob`: [connect] cancels
      * `linkJob`, so a retry launched inside it would cancel itself the moment
-     * it fired. Ten attempts then stop; a deliberate disconnect never reaches
-     * here because [teardown] sets [tearingDown].
+     * it fired.
      */
     private fun scheduleReconnect(address: String, model: VehicleModel) {
         if (tearingDown || switchingConnection) return
         if (reconnectJob?.isActive == true) return
-        if (ReconnectPolicy.isExhausted(reconnectAttempt)) {
-            if (passiveAutoConnect()) {
+        val autoConnect = passiveAutoConnect()
+        if (currentPassive && autoConnect) {
+            // A passive connect attempt failed (GATT status != 0) or the link
+            // dropped right after a passive connect. Do not fall back into the
+            // active retry loop: the scooter is off, so just arm the watchdog
+            // to register a fresh passive wait.
+            log.i("passive link failed; re-arming passive wait")
+            schedulePassiveWatchdog(address, model, PASSIVE_RETRY_MS)
+            return
+        }
+        val maxActive = if (autoConnect) PASSIVE_ACTIVE_RETRIES else ReconnectPolicy.MAX_ATTEMPTS
+        if (reconnectAttempt >= maxActive) {
+            if (autoConnect) {
+                if (transport?.state?.value == ConnectionState.CONNECTING && !currentPassive) {
+                    // An active attempt is still in flight; its own CONNECTED or
+                    // timeout decides, and a timeout re-enters here.
+                    log.i("active retries done; waiting for the in-flight attempt")
+                    return
+                }
                 log.i("active retries exhausted; switching to passive BLE auto-connect")
                 connect(address, model, passive = true)
                 return
@@ -340,7 +394,7 @@ internal class LinkController(
         val attempt = reconnectAttempt
         reconnectAttempt++
         val wait = ReconnectPolicy.delayMs(attempt)
-        log.i("unexpected drop; reconnect ${attempt + 1}/${ReconnectPolicy.MAX_ATTEMPTS} in ${wait}ms")
+        log.i("unexpected drop; reconnect ${attempt + 1}/$maxActive in ${wait}ms")
         var self: LinkTask? = null
         reconnectJob = scheduler.launchDelayed(wait, onStart = { self = it }) {
             // No longer "pending" once it fires: clear the reference so the
@@ -366,11 +420,102 @@ internal class LinkController(
         }
     }
 
+    /**
+     * Replace a passive wait with an immediate active connect.
+     *
+     * Used when the user asks for the link now (picking the cluster, toggling
+     * auto-connect on) while the service is sitting in a passive wait: the old
+     * passive GATT client must be closed before `connectGatt` can be called
+     * again, so the close and the reconnect run as one scheduler task.
+     */
+    private fun restartActively(address: String, model: VehicleModel): Boolean {
+        val currentTransport = transport ?: return connect(address, model, passive = false)
+        linkJob?.cancel()
+        linkJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
+        passiveWatchdog?.cancel()
+        passiveWatchdog = null
+        host.stopBridgeLoops()
+        host.releaseWakeLock()
+        tearingDown = false
+        switchingConnection = true
+        reconnectAttempt = 0
+        lastModel = model
+        lastAddress = address
+        host.rememberConnection(address, model)
+        host.publish(ConnectionState.CONNECTING, model, address)
+        host.notify("Connecting to ${model.displayName}…")
+        scheduler.launch {
+            try {
+                runCatching { currentTransport.disconnect() }
+                    .onFailure { log.w("old link close failed: ${it.message}") }
+            } finally {
+                switchingConnection = false
+            }
+            connect(address, model, passive = false)
+        }
+        return true
+    }
+
+    /**
+     * Re-arm a passive wait that has not connected after [delayMs].
+     *
+     * `connectGatt(autoConnect = true)` has no timeout: if the Bluetooth stack
+     * drops the registration silently (adapter reset, OEM power management) the
+     * link would sit CONNECTING forever with nothing listening. Closing the
+     * stale client and registering a fresh passive connect is cheap and makes
+     * the background wait self-healing.
+     */
+    private fun schedulePassiveWatchdog(address: String, model: VehicleModel, delayMs: Long) {
+        passiveWatchdog?.cancel()
+        passiveWatchdog = null
+        if (!currentPassive) return
+        var self: LinkTask? = null
+        passiveWatchdog = scheduler.launchDelayed(delayMs, onStart = { self = it }) {
+            if (passiveWatchdog == self) passiveWatchdog = null
+            if (!currentPassive || tearingDown || switchingConnection) return@launchDelayed
+            if (!address.equals(lastAddress, ignoreCase = true) || model != lastModel) return@launchDelayed
+            if (transport?.state?.value == ConnectionState.CONNECTED) return@launchDelayed
+            if (!passiveAutoConnect()) {
+                log.i("passive wait stopped: auto-connect is off")
+                return@launchDelayed
+            }
+            log.i("passive wait watchdog fired; re-arming BLE auto-connect")
+            rearmPassive(address, model)
+        }
+    }
+
+    /** Close a stale passive GATT client (if any) and wait passively again. */
+    private fun rearmPassive(address: String, model: VehicleModel) {
+        val currentTransport = transport
+        if (currentTransport != null && currentTransport.state.value != ConnectionState.DISCONNECTED) {
+            linkJob?.cancel()
+            linkJob = null
+            host.stopBridgeLoops()
+            switchingConnection = true
+            scheduler.launch {
+                try {
+                    runCatching { currentTransport.disconnect() }
+                        .onFailure { log.w("old link close failed: ${it.message}") }
+                } finally {
+                    switchingConnection = false
+                }
+                connect(address, model, passive = true)
+            }
+        } else {
+            connect(address, model, passive = true)
+        }
+    }
+
     /** Deliberate disconnect: no retry, and the UI is told at once. */
     fun teardown() {
         tearingDown = true
+        currentPassive = false
         reconnectJob?.cancel()
         reconnectJob = null
+        passiveWatchdog?.cancel()
+        passiveWatchdog = null
         host.recordParked()
         linkJob?.cancel()
         linkJob = null
@@ -391,5 +536,16 @@ internal class LinkController(
             }
         }
         host.forgetBridge()
+    }
+
+    private companion object {
+        /** Quick active attempts after a drop before switching to passive. */
+        const val PASSIVE_ACTIVE_RETRIES = 2
+
+        /** How long a passive wait may sit without connecting before re-arming. */
+        const val PASSIVE_WATCHDOG_MS = 180_000L
+
+        /** Retry delay when a passive connect could not even be registered. */
+        const val PASSIVE_RETRY_MS = 30_000L
     }
 }

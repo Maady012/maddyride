@@ -191,6 +191,16 @@ class RidePrefs private constructor(private val ctx: Context) {
         get() = sp.getStringSet(KEY_COMPANION_ASKED, emptySet()) ?: emptySet()
         set(value) { sp.edit().putStringSet(KEY_COMPANION_ASKED, value).apply() }
 
+    /**
+     * Address of the vehicle Android actually associated with this app, as
+     * last confirmed. Lets [dev.tvsopen.ui.app.CompanionAssociation] tell a
+     * prompt the user declined (do not nag) from an association the system
+     * later removed (ask again).
+     */
+    var companionAssociated: String?
+        get() = sp.getString(KEY_COMPANION_ASSOCIATED, null)
+        set(value) { sp.edit().putString(KEY_COMPANION_ASSOCIATED, value).apply() }
+
     private val _keepScreenOn = MutableStateFlow(sp.getBoolean(KEY_KEEP_SCREEN_ON, false))
 
     /** Keep the screen awake while the app is open — for testing only. */
@@ -320,6 +330,7 @@ class RidePrefs private constructor(private val ctx: Context) {
         private const val KEY_AUTO_CONNECT = "auto_connect"
         private const val KEY_OBSERVED_COMPANION = "observed_companion"
         private const val KEY_COMPANION_ASKED = "companion_asked"
+        private const val KEY_COMPANION_ASSOCIATED = "companion_associated"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_FIND_MY_ENABLED = "find_my_enabled"
         private const val KEY_RECENT_DESTINATIONS = "recent_destinations"

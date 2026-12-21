@@ -67,6 +67,12 @@ class MainActivity : AppCompatActivity() {
     private val pairing: ScooterPairing by lazy { ScooterPairing(this) }
 
     private var autoConnectTried = false
+    /** True when Android currently holds a companion association for the saved scooter. */
+    private val companionAllowed = mutableStateOf(false)
+
+    private fun refreshCompanionStatus() {
+        companionAllowed.value = association.isAssociated(RidePrefs.load(this).lastAddress)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,10 +103,10 @@ class MainActivity : AppCompatActivity() {
         onKeepScreenOnChange = viewModel::setKeepScreenOn,
         onAutoConnectChange = { enabled ->
             viewModel.setAutoConnect(enabled)
+            val prefs = RidePrefs.load(this)
             if (enabled) {
-                val prefs = RidePrefs.load(this)
                 prefs.lastAddress?.let { addr ->
-                    association.setUp(addr, force = true)
+                    association.setUp(addr, then = { refreshCompanionStatus() }, force = true)
                     if (viewModel.connection.value.state == ConnectionState.DISCONNECTED &&
                         permissions.hasBlePermission()
                     ) {
@@ -112,6 +118,12 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 association.stopObserving()
+                refreshCompanionStatus()
+                // Turning auto-connect off means stop waiting in the
+                // background; a live link is left alone.
+                if (viewModel.connection.value.state != ConnectionState.CONNECTED) {
+                    service.stop()
+                }
             }
         },
         onConnectionState = viewModel::onConnectionState,
@@ -120,10 +132,18 @@ class MainActivity : AppCompatActivity() {
         onPick = { address, model ->
             scanning.value = false
             viewModel.rememberPick(address, model)
-            if (RidePrefs.load(this).autoConnect) association.setUp(address)
+            if (RidePrefs.load(this).autoConnect) {
+                association.setUp(address, then = { refreshCompanionStatus() })
+            }
             connectTo(address, model)
         },
         onDisconnect = viewModel::disconnect,
+        onAllowBackgroundAutoConnect = {
+            val addr = RidePrefs.load(this).lastAddress
+            if (!addr.isNullOrBlank()) {
+                association.setUp(addr, then = { refreshCompanionStatus() }, force = true)
+            }
+        },
         onExit = { exitApp() },
         onLeave = { moveTaskToBack(true) },
         onOpenNotificationAccess = { NotificationAccess.openSettings(this) },
@@ -164,6 +184,7 @@ class MainActivity : AppCompatActivity() {
                 keepScreenOn = keepScreenOn,
                 riderName = riderName,
                 autoConnect = autoConnect,
+                backgroundAutoConnectAllowed = companionAllowed.value,
                 notificationAccess = notificationAccess,
                 scanning = scanning.value,
                 bleSettingsNeeded = bleSettingsNeeded,
@@ -188,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         // The rider grants notification access in system settings and comes
         // back, so a value sampled once in onCreate is permanently stale.
         viewModel.refreshNotificationAccess()
+        refreshCompanionStatus()
         if (permissions.isFirstRun && permissions.hasBlePermission()) {
             // BLE may already have been granted from the system permission
             // manager before this activity's first resume. Still ask for the
@@ -250,15 +272,15 @@ class MainActivity : AppCompatActivity() {
         val model = prefs.lastModelId
             ?.let { runCatching { VehicleModel.valueOf(it) }.getOrNull() }
             ?: VehicleModel.DEFAULT_MODEL
-        connectTo(address, model)
+        connectTo(address, model, passive = prefs.autoConnect)
     }
 
-    private fun connectTo(address: String, model: VehicleModel) {
+    private fun connectTo(address: String, model: VehicleModel, passive: Boolean = false) {
         if (!permissions.hasBlePermission()) {
             permissions.requestBle(PendingOp.Connect(address, model.name))
             return
         }
-        service.connect(address, model)
+        service.connect(address, model, passive = passive)
     }
 
     /**
@@ -293,11 +315,15 @@ class MainActivity : AppCompatActivity() {
         val model = prefs.lastModelId
             ?.let { runCatching { VehicleModel.valueOf(it) }.getOrNull() }
             ?: VehicleModel.DEFAULT_MODEL
-        Log.i("MainActivity", "auto-connecting to ${model.displayName}")
+        Log.i(
+            "MainActivity",
+            "auto-connecting to ${model.displayName}" + if (prefs.autoConnect) " (passive)" else "",
+        )
         connectToRememberedCluster()
         // Opt-in only: register with Android so a later ignition can connect
         // without the app being opened first.
-        prefs.lastAddress?.let { association.setUp(it) }
+        prefs.lastAddress?.let { association.setUp(it, then = { refreshCompanionStatus() }) }
+        refreshCompanionStatus()
     }
 
     /**

@@ -23,8 +23,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -100,15 +98,17 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(20.dp))
 
-        // The three headline figures, as the official app shows them flanking
-        // the cluster graphic.
+        // Headline figures: what the cluster sends on the fast 0x10 stream.
+        // The scooter's 0x10 frame carries current speed, top speed, RPM and
+        // the 0x19 frame carries average fuel economy; nothing else is
+        // populated on this cluster (see docs/KNOWN_ISSUES.md).
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BigStat(
                 Modifier.weight(1f),
                 Icons.Filled.Speed,
-                telemetry.topSpeedKmh?.toString() ?: "—",
+                telemetry.speedKmh?.toString() ?: "—",
                 "km/h",
-                "Top Speed",
+                "Current Speed",
                 LocalTilePalette.current.largeLeft,
             )
             BigStat(
@@ -117,23 +117,31 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                 telemetry.engineRpm?.toString() ?: "—",
                 "rpm",
                 // Not "Top RPM": this is the current engine speed from 0x10
-                // bytes 17-18. Only the speed tile is a top-speed field, and
-                // that is because the cluster sends one, not because we
-                // compute it.
+                // bytes 17-18.
                 "Engine RPM",
                 LocalTilePalette.current.largeRight,
             )
         }
 
         Spacer(Modifier.height(12.dp))
-        BigStat(
-            Modifier.fillMaxWidth(),
-            Icons.Filled.Timer,
-            telemetry.timeTo60Sec?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-            "sec",
-            "Best 0–60",
-            LocalTilePalette.current.neutral,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigStat(
+                Modifier.weight(1f),
+                Icons.Filled.Speed,
+                telemetry.topSpeedKmh?.toString() ?: "—",
+                "km/h",
+                "Top Speed",
+                LocalTilePalette.current.neutral,
+            )
+            BigStat(
+                Modifier.weight(1f),
+                Icons.Filled.LocalGasStation,
+                telemetry.avgEconomyKmpl?.toString() ?: "—",
+                "km/l",
+                "Avg economy",
+                LocalTilePalette.current.neutral,
+            )
+        }
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("Fuel", LabelGap)
@@ -171,28 +179,13 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
             )
             DistanceStat(
                 Modifier.weight(1f),
-                Icons.Filled.Thermostat,
-                telemetry.engineTempC?.toString() ?: "—",
-                "Coolant (°C)",
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DistanceStat(
-                Modifier.weight(1f),
-                Icons.Filled.LocalGasStation,
-                telemetry.distanceToEmptyKm?.toString() ?: "—",
-                "Range (km)",
-            )
-            DistanceStat(
-                Modifier.weight(1f),
-                Icons.Filled.Build,
-                when (telemetry.serviceDue) {
-                    true -> "Due"
-                    false -> "OK"
-                    null -> "—"
+                Icons.Filled.Bolt,
+                when (telemetry.tripStatus) {
+                    0 -> "Economy"
+                    1 -> "Power"
+                    else -> "—"
                 },
-                "Service",
+                "Cluster mode",
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -201,26 +194,11 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                 Modifier.weight(1f),
                 Icons.Filled.Warning,
                 when (telemetry.milOn) {
-                    true -> telemetry.milBlinkCode?.takeIf { it > 0 }?.let { "On ($it)" } ?: "On"
+                    true -> "On"
                     false -> "Off"
                     null -> "—"
                 },
                 "Check engine",
-            )
-            DistanceStat(
-                Modifier.weight(1f),
-                Icons.Filled.Speed,
-                telemetry.avgEconomyKmpl?.let { "$it kmpl" } ?: "—",
-                "Avg economy",
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DistanceStat(
-                Modifier.weight(1f),
-                Icons.Filled.Speed,
-                telemetry.instantEconomyKmpl?.let { "$it kmpl" } ?: "—",
-                "Instant economy",
             )
             DistanceStat(
                 Modifier.weight(1f),

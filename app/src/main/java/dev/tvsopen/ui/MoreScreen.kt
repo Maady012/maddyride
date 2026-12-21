@@ -49,6 +49,8 @@ fun MoreScreen(
     onDisconnect: () -> Unit,
     onExit: () -> Unit,
     onRequestCallerIdPermissions: () -> Unit,
+    backgroundAutoConnectAllowed: Boolean = false,
+    onAllowBackgroundAutoConnect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // One load for the whole screen. Several items used to call RidePrefs.load
@@ -70,6 +72,8 @@ fun MoreScreen(
             connection = connection,
             autoConnect = autoConnect,
             onAutoConnectChange = onAutoConnectChange,
+            backgroundAutoConnectAllowed = backgroundAutoConnectAllowed,
+            onAllowBackgroundAutoConnect = onAllowBackgroundAutoConnect,
             onScan = onScan,
             onDisconnect = onDisconnect,
         )
