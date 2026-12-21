@@ -177,7 +177,7 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
         db.beginTransaction()
         try {
             val ids = mutableListOf<Long>()
-            db.rawQuery("SELECT id FROM ride_sessions WHERE distanceKm < 0.2 AND movingSec < 30", null).use { c ->
+            db.rawQuery("SELECT id FROM ride_sessions WHERE distanceKm < 0.2 OR movingSec < 30", null).use { c ->
                 while (c.moveToNext()) ids.add(c.getLong(0))
             }
             for (id in ids) {

@@ -242,6 +242,8 @@ object CloudSnapshotCodec {
 
         val rideMap = linkedMapOf<Long, RideSessionEntity>()
         for (s in remote.rides + local.rides) {
+            // Ghost micro-rides are never synced or restored from the cloud.
+            if (s.distanceKm < 0.2f || s.movingSec < 30) continue
             val existing = rideMap[s.startTimeMs]
             if (existing == null || s.durationSec > existing.durationSec || s.endTimeMs > existing.endTimeMs) {
                 rideMap[s.startTimeMs] = s
@@ -251,6 +253,7 @@ object CloudSnapshotCodec {
 
         val wpMap = linkedMapOf<Pair<Long, Long>, SnapshotWaypoint>()
         for (w in remote.waypoints + local.waypoints) {
+            if (!rideMap.containsKey(w.rideStartTimeMs)) continue
             val key = w.rideStartTimeMs to w.timestampMs
             wpMap.putIfAbsent(key, w)
         }
