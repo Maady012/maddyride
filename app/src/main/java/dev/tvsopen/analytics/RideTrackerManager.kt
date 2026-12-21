@@ -126,7 +126,7 @@ class RideTrackerManager(
         if (activeRideStartMs == null) {
             if (speedKmh > START_SPEED_KMH || odoIncreased) {
                 activeRideStartMs = nowMs
-                startOdoKm = if (odoIncreased && prevOdo != null) prevOdo else safeOdo
+                startOdoKm = if (odoIncreased) safeOdo - rawDelta else safeOdo
                 lastOdoKm = safeOdo
                 lastSampleMs = nowMs
                 zeroSpeedSinceMs = null
