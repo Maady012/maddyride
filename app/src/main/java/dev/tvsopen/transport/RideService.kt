@@ -67,6 +67,7 @@ class RideService : android.app.Service() {
 
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_MODEL = "model"
+        const val EXTRA_PASSIVE = "passive"
 
         private const val HANDSHAKE_FRAME_DELAY_MS = 100L
 
@@ -76,11 +77,17 @@ class RideService : android.app.Service() {
          * fallback; an unparseable name ends as the default model in
          * [onStartCommand].
          */
-        fun connectIntent(context: Context, address: String, model: String): Intent =
+        fun connectIntent(
+            context: Context,
+            address: String,
+            model: String,
+            passive: Boolean = false,
+        ): Intent =
             Intent(context, RideService::class.java)
                 .setAction(ACTION_CONNECT)
                 .putExtra(EXTRA_ADDRESS, address)
                 .putExtra(EXTRA_MODEL, model)
+                .putExtra(EXTRA_PASSIVE, passive)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -145,6 +152,7 @@ class RideService : android.app.Service() {
         newTransport = { ScooterBleService(applicationContext) },
         scheduler = CoroutineLinkScheduler(scope),
         host = host,
+        passiveAutoConnect = { RidePrefs.load(this@RideService).autoConnect },
     )
 
     private fun holdWakeLock() {
@@ -277,7 +285,8 @@ class RideService : android.app.Service() {
                 } else {
                     val model = vehicleModelOrNull(intent.getStringExtra(EXTRA_MODEL))
                         ?: VehicleModel.DEFAULT_MODEL
-                    link.connect(address, model)
+                    val passive = intent.getBooleanExtra(EXTRA_PASSIVE, false)
+                    link.connect(address, model, passive = passive)
                 }
             }
             ACTION_FIND_MY -> bridge?.setFindMyScooter(true)
@@ -314,16 +323,18 @@ class RideService : android.app.Service() {
             Log.i(TAG, "sticky restart with no remembered cluster; idling")
             return
         }
-        if (!prefs.resumeOnBoot && link.transport?.let { it.state.value == ConnectionState.CONNECTED } != true) {
+        val alreadyConnected = link.transport?.let { it.state.value == ConnectionState.CONNECTED } == true
+        if (!prefs.resumeOnBoot && !prefs.autoConnect && !alreadyConnected) {
             // Only resume automatically when the user opted in; otherwise stay
             // idle rather than silently reattaching to their scooter.
-            Log.i(TAG, "sticky restart; not resuming (resume-on-boot is off)")
+            Log.i(TAG, "sticky restart; not resuming (resume-on-boot and auto-connect are off)")
             return
         }
         val model = vehicleModelOrNull(prefs.lastModelId)
             ?: VehicleModel.DEFAULT_MODEL
-        Log.i(TAG, "sticky restart; resuming $address")
-        link.connect(address, model)
+        val passive = !prefs.resumeOnBoot && prefs.autoConnect
+        Log.i(TAG, "sticky restart; resuming $address (passive=$passive)")
+        link.connect(address, model, passive = passive)
     }
 
     /**

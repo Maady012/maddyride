@@ -532,4 +532,29 @@ class LinkControllerTest {
         assertFalse(plain)
         assertTrue(closing)
     }
+
+    @Test
+    fun `exhausted retries switch to passive BLE auto-connect when enabled`() {
+        val passiveLink = LinkController(
+            newTransport = { transport },
+            scheduler = sched,
+            host = host,
+            log = host,
+            passiveAutoConnect = { true },
+        )
+        assertTrue(passiveLink.connect(a, race))
+        sched.runCurrent()
+        transport.gattConnected()
+        sched.runCurrent()
+        transport.drop()
+        sched.runCurrent()
+        // All 10 active retries fail to connect (time out or refused)
+        transport.refuseConnect = true
+        sched.advanceBy(435_000)
+        // Now allow the passive connectGatt(..., autoConnect = true)
+        transport.refuseConnect = false
+        sched.advanceBy(1_000)
+        assertTrue(host.events.any { "switching to passive BLE auto-connect" in it })
+        assertTrue(transport.connectAutoFlags.last())
+    }
 }

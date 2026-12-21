@@ -160,6 +160,9 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
 
     override fun connect(address: String): Boolean = connect(address, GattConfig.DEFAULT)
 
+    override fun connect(address: String, autoConnect: Boolean): Boolean =
+        connect(address, GattConfig.DEFAULT.copy(autoConnect = autoConnect))
+
     @SuppressLint("MissingPermission")
     fun connect(address: String, config: GattConfig): Boolean {
         if (gatt != null) {
@@ -208,7 +211,9 @@ class ScooterBleService(private val context: Context) : ClusterTransport {
             _state.value = ConnectionState.DISCONNECTED
             return false
         }
-        mainHandler.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+        if (!config.autoConnect) {
+            mainHandler.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+        }
         return true
     }
 

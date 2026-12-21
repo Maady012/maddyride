@@ -143,18 +143,20 @@ v2/v3 certificates live outside `META-INF`, so the JAR-cert path simply finds no
 cert and exits quietly — which looks like a broken APK rather than a tool
 reaching for the wrong format.
 
-Expected signer, so a downloaded APK can be checked against this repo:
+Expected signer for `Maady012/maddyride`, so a downloaded APK can be checked against this repo (**only APKs signed with this certificate should be distributed/installed going forward** — never ship ephemeral local debug-key builds, or updates will fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`):
 
 ```
 CN=TVSRideCompanion, OU=dev.tvsopen, O=TVSRide, L=NA, ST=NA, C=IN
-SHA-256 089a702ffddf65e89aa9c29b2b289e896bf54b55b4e652977368988bfb687030
+SHA-256 6fe8da186267ea744a1f31b1f3fad80738a78f1f21b1cbc28f6bd9e3aaedfa76
+SHA-1   06d1a10c55f56d5c554c05472fc0ce8fa2c0259f
 ```
 
-The keystore itself is **not in the repository**. It lives in `~/tvs-signing/`
-and reaches CI only as the `TVS_KEYSTORE_B64` secret. Back it up: if it is
-lost, an installed app can never be updated again, only uninstalled, which
-discards its settings and log. `key.properties`, `*.jks` and `*.keystore` are
-gitignored as a backstop for a local build that writes them into the tree.
+The keystore itself is **not in the repository**. It reaches CI only as the
+`TVS_KEYSTORE_B64` secret (with `TVS_KEYSTORE_PASS`, `TVS_KEY_ALIAS`,
+`TVS_KEY_PASS`). Back it up: if it is lost, an installed app can never be
+updated again, only uninstalled, which discards its settings and log.
+`key.properties`, `*.jks` and `*.keystore` are gitignored as a backstop for a
+local build that writes them into the tree.
 
 To check the result without guessing:
 

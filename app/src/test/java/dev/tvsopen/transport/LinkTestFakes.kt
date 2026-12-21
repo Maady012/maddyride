@@ -125,6 +125,7 @@ internal class FakeClusterTransport : ClusterTransport {
     var throwOnConnect: SecurityException? = null
 
     val connects = mutableListOf<String>()
+    val connectAutoFlags = mutableListOf<Boolean>()
     var disconnects = 0
     val written = mutableListOf<ByteArray>()
 
@@ -136,8 +137,11 @@ internal class FakeClusterTransport : ClusterTransport {
         listeners.toList().forEach { it() }
     }
 
-    override fun connect(address: String): Boolean {
+    override fun connect(address: String): Boolean = connect(address, autoConnect = false)
+
+    override fun connect(address: String, autoConnect: Boolean): Boolean {
         connects += address
+        connectAutoFlags += autoConnect
         throwOnConnect?.let { throw it }
         // ScooterBleService refuses while a client is CONNECTING or CONNECTED.
         val accepted = _state.value == ConnectionState.DISCONNECTED && !refuseConnect
