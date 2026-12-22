@@ -1,8 +1,9 @@
 # Known issues awaiting hardware or an owner decision
 
-## Known issues in v4.2.0 (fixed in v4.2.1)
+## Fixed in v4.2.1 (found in v4.2.0)
 
-Found in the on-device log of the first v4.2.0 morning (2026-12-22).
+Found in the on-device log of the first v4.2.0 morning (2026-12-22). All
+three are fixed in v4.2.1.
 
 - **The "associate vehicle" system prompt reappears on every app launch
   after being rejected** (`ui/app/CompanionAssociation.kt`). Android

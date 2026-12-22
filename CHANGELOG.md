@@ -4,6 +4,23 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.2.1 — 2026-12-22 (versionCode 53)
+
+Fixes for the three known issues found in the first v4.2.0 morning log:
+
+- **The "associate vehicle" prompt no longer reappears after a rejection.**
+  A declined dialog (`user_rejected`) and a cancelled dialog are recorded as
+  a decision, so the app asks once instead of on every launch. Tapping
+  **Allow** in More → Connection still asks deliberately, and an approved
+  association that later disappears is still re-requested.
+- **The connection handshake is sent once per connect.** The notification
+  subscription callback and `onConnected` share one once-per-link guard, so
+  rider name, mobile-data keepalive, location/climate frames and the weather
+  fetch are no longer duplicated.
+- **Passive-wait watchdog interval raised from 3 to 10 minutes** (600 s).
+  Still self-heals a silently dropped `connectGatt(autoConnect = true)`
+  registration, with far fewer close/re-register cycles overnight.
+
 ## v4.2.0 — 2026-12-22 (versionCode 52)
 
 - **Screen-off auto-connect.** With Auto-connect on, the app waits with a

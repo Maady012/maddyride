@@ -119,6 +119,17 @@ class RideService : android.app.Service() {
     /** True after a CONNECTED state, so a disconnect records where the scooter was left. */
     private var hadLiveLink = false
 
+    /**
+     * Guards the once-per-link handshake.
+     *
+     * Two independent events used to start it — the notification subscription
+     * completing and the state turning CONNECTED — so the rider name, mobile
+     * data keepalive, location/climate frames and weather fetch went out twice
+     * on every connect (seen in the 2026-12-22 log). Whichever fires first
+     * sends it; [prepareLink] resets the flag for the next link.
+     */
+    private val handshakeStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** What the link state machine asks of this service; each line is what used to run inline. */
     @Suppress("TooManyFunctions") // implements LinkHost, one method per side effect
     private val host = object : LinkHost {
@@ -342,6 +353,7 @@ class RideService : android.app.Service() {
      * transport to connect: the driver, the nav bridge and their collectors.
      */
     private fun prepareLink(transport: ClusterTransport, model: VehicleModel): LinkSession {
+        handshakeStarted.set(false)
         // Driven by `sharesNtorqProtocol()`, not by listing models here. This
         // used to special-case `VehicleModel.NTORQ` and defer everything else to
         // the registry, which is a second list that has to agree with the one
@@ -365,7 +377,7 @@ class RideService : android.app.Service() {
         lastCallSwitch = 0
         // Hook the handshake to run after CCCD subscription completes.
         (transport as? ScooterBleService)?.setOnSubscribed {
-            scope.launch { sendHandshakeSequence() }
+            startHandshakeOnce()
         }
         return RideLink(transport, model, driver, b)
     }
@@ -499,9 +511,8 @@ class RideService : android.app.Service() {
             }
             // Run the full handshake sequence: rider name -> mobile data -> location -> climate
             // with 100ms spacing, matching the official sendInitialData timing.
-            scope.launch {
-                sendHandshakeSequence()
-            }
+            // Whichever of this or the subscription callback fires first sends it.
+            startHandshakeOnce()
             // An alert that arrived while disconnected was
             // recorded by the alert collector but never sent:
             // StateFlow will not re-fire for the same value
@@ -566,6 +577,13 @@ class RideService : android.app.Service() {
             } else {
                 Log.w(TAG, "rider name not sent; link not ready")
             }
+        }
+    }
+
+    /** Starts [sendHandshakeSequence] once per link, whichever trigger comes first. */
+    private fun startHandshakeOnce() {
+        if (handshakeStarted.compareAndSet(false, true)) {
+            scope.launch { sendHandshakeSequence() }
         }
     }
 

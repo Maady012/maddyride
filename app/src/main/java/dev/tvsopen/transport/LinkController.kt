@@ -543,7 +543,7 @@ internal class LinkController(
         const val PASSIVE_ACTIVE_RETRIES = 2
 
         /** How long a passive wait may sit without connecting before re-arming. */
-        const val PASSIVE_WATCHDOG_MS = 180_000L
+        const val PASSIVE_WATCHDOG_MS = 600_000L
 
         /** Retry delay when a passive connect could not even be registered. */
         const val PASSIVE_RETRY_MS = 30_000L

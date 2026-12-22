@@ -572,7 +572,9 @@ class LinkControllerTest {
         sched.runCurrent()
         assertEquals(listOf(true), transport.connectAutoFlags)
         // The stack silently dropped the passive registration: no callback ever.
-        sched.advanceBy(180_000)
+        sched.advanceBy(599_000)
+        assertTrue(host.events.none { "watchdog fired" in it })
+        sched.advanceBy(1_000)
         assertTrue(host.events.any { "passive wait watchdog fired; re-arming BLE auto-connect" in it })
         assertEquals(1, transport.disconnects)
         assertEquals(listOf(true, true), transport.connectAutoFlags)

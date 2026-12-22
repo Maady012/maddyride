@@ -36,9 +36,13 @@ internal class CompanionAssociation(private val activity: ComponentActivity) {
                 prefs.companionAssociated = address
                 startObserving(address)
             } else {
-                // "" records a deliberate decline, so setUp does not treat the
-                // missing association as lost and nag on every launch.
-                if (address != null) prefs.companionAssociated = ""
+                // A cancelled dialog is a deliberate decline: record it both as
+                // "" (not the lost association) and in companionAsked, so setUp
+                // does not re-ask on every launch. Allow in More retries.
+                if (address != null) {
+                    prefs.companionAssociated = ""
+                    prefs.companionAsked = prefs.companionAsked + address
+                }
                 Log.w(TAG, "vehicle association was not completed")
             }
             afterAssociation?.invoke()
@@ -157,8 +161,17 @@ internal class CompanionAssociation(private val activity: ComponentActivity) {
             override fun onFailure(error: CharSequence?) {
                 pendingAddress = null
                 afterAssociation = null
-                // Transient failure must not burn the one-shot ask forever.
-                prefs.companionAsked = prefs.companionAsked - address
+                val declined = error?.toString()?.contains("reject", ignoreCase = true) == true
+                if (declined) {
+                    // Android reports a declined dialog as user_rejected. Treat
+                    // it as a decision, not a transient failure: clearing the
+                    // asked mark here made the prompt reappear on every launch.
+                    prefs.companionAssociated = ""
+                    prefs.companionAsked = prefs.companionAsked + address
+                } else {
+                    // Transient failure must not burn the one-shot ask forever.
+                    prefs.companionAsked = prefs.companionAsked - address
+                }
                 Log.w(TAG, "vehicle association failed: $error")
                 then()
             }
