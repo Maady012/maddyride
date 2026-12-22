@@ -14,6 +14,14 @@ data class RefillSegmentResult(
     val distanceKm: Float? = null,
     val fuelConsumedLiters: Float? = null,
     val costPerKm: Float? = null,
+    /** True when both fills were full tanks, so the result uses pump litres only. */
+    val isExact: Boolean = false,
+)
+
+/** One suggestion shown in the Fuel report, built from logged rides/fills. */
+data class RideSuggestion(
+    val title: String,
+    val detail: String,
 )
 
 data class PerformanceSummary(
@@ -65,18 +73,28 @@ object AnalyticsCalculator {
     const val TANK_LITERS = 5.1f
     const val RESERVE_LITERS = 0.8f
 
+    /** Segments below these are too noisy to call a mileage figure. */
+    const val MIN_SEGMENT_KM = 30f
+    const val MIN_SEGMENT_FUEL_L = 0.8f
+
     fun currentTankLiters(fuelPct: Float): Float =
         TANK_LITERS * (fuelPct.coerceIn(0f, 100f) / 100f)
 
     /**
-     * Computes segment mileage across every consecutive pair of refills (partial >2 bars or full).
+     * Computes segment mileage across every consecutive pair of refills.
      * Expects [chronologicalRefills] sorted oldest -> newest.
      *
-     * Uses the gauge bars recorded on each fill, not the stored percentage:
-     * old rows were saved on an 8-bar scale while the cluster has six bars,
-     * so bars are the reliable common unit. The fuel added at the previous
-     * fill plus the drop in level (in bars) since then is what this segment
-     * burned.
+     * Two methods, in order of accuracy:
+     * 1. **Tank-to-tank (exact):** when both the previous and the current
+     *    fill are full tanks, the litres added at the current fill are
+     *    exactly the litres burned over that distance. Pump litres only,
+     *    no gauge error.
+     * 2. **Gauge estimate:** otherwise the fuel burned is the litres added
+     *    at the previous fill plus the drop in gauge bars since (six-bar
+     *    gauge, 5.1 L tank). Approximate — one bar is ~0.85 L.
+     *
+     * Segments under [MIN_SEGMENT_KM] or [MIN_SEGMENT_FUEL_L] are ignored
+     * because small top-up amounts are dominated by pump/rounding noise.
      */
     fun computeSegments(chronologicalRefills: List<RefillEntity>): List<RefillSegmentResult> {
         if (chronologicalRefills.isEmpty()) return emptyList()
@@ -85,12 +103,14 @@ object AnalyticsCalculator {
         for (i in 1 until chronologicalRefills.size) {
             val prev = chronologicalRefills[i - 1]
             val curr = chronologicalRefills[i]
+            val dist = curr.odometerKm - prev.odometerKm
+            val canBeExact = prev.isFullTank && curr.isFullTank && curr.liters > 0f
             val barDiff = (prev.preFillBars - curr.preFillBars).toFloat()
             val levelAdjust = TANK_LITERS * (barDiff / Telemetry.FUEL_BAR_MAX.toFloat())
-            val fuelConsumed = prev.liters + levelAdjust
-            val dist = curr.odometerKm - prev.odometerKm
+            val fuelConsumed = if (canBeExact) curr.liters else prev.liters + levelAdjust
+            val enoughData = dist >= MIN_SEGMENT_KM && fuelConsumed >= MIN_SEGMENT_FUEL_L
             val kmpl = if (fuelConsumed > 0.05f && dist > 0f) dist / fuelConsumed else -1f
-            val valid = kmpl in 15.0f..85.0f
+            val valid = enoughData && kmpl in 15.0f..85.0f
             out.add(
                 RefillSegmentResult(
                     refill = curr,
@@ -99,6 +119,7 @@ object AnalyticsCalculator {
                     distanceKm = if (dist > 0f) dist else null,
                     fuelConsumedLiters = if (fuelConsumed > 0.05f) fuelConsumed else null,
                     costPerKm = if (valid && dist > 0f) curr.costInr / dist else null,
+                    isExact = canBeExact && valid,
                 )
             )
         }
@@ -210,19 +231,171 @@ object AnalyticsCalculator {
     }
 
     /**
-     * Rolling 6-refill weighted average (1.0f for full tank, 0.75f for partial >2 bars).
+     * Rolling 6-refill weighted average (1.0f for full tank, 0.75f for partial).
+     * Exact tank-to-tank segments win over gauge estimates when any exist, so
+     * the headline number is the accurate one as soon as two full fills are
+     * logged.
      */
     fun weightedAvgMileage(segments: List<RefillSegmentResult>): Float? {
         val valid = segments.filter { it.segmentMileageKmL != null }.takeLast(6)
         if (valid.isEmpty()) return null
+        val exact = valid.filter { it.isExact }
+        val pool = if (exact.isNotEmpty()) exact else valid
         var num = 0f
         var den = 0f
-        for (seg in valid) {
+        for (seg in pool) {
             val w = if (seg.refill.isFullTank) 1.0f else 0.75f
             num += seg.segmentMileageKmL!! * w
             den += w
         }
         return if (den > 0f) num / den else null
+    }
+
+    /** True when the headline mileage is backed by exact full-to-full fills. */
+    fun hasExactMileage(segments: List<RefillSegmentResult>): Boolean =
+        segments.any { it.isExact && it.segmentMileageKmL != null }
+
+    /**
+     * Plain-language suggestions built from what the app actually recorded:
+     * fill segments, ride behaviour stats and the cluster economy. Returns an
+     * empty list only when there is nothing at all logged yet.
+     */
+    fun mileageSuggestions(
+        segments: List<RefillSegmentResult>,
+        rides: List<RideSessionEntity>,
+        clusterAvgKmpl: Int?,
+    ): List<RideSuggestion> {
+        val out = mutableListOf<RideSuggestion>()
+        val valid = segments.filter { it.segmentMileageKmL != null }
+        val exact = valid.filter { it.isExact }
+        val avg = weightedAvgMileage(segments)
+
+        if (valid.isEmpty()) {
+            out.add(
+                RideSuggestion(
+                    "Get an exact mileage number",
+                    "Fill the tank to full, mark \"Full Tank\" and save the odometer. " +
+                        "After riding, fill to full again and enter the pump litres — " +
+                        "that gives exact km/L with no gauge guesswork.",
+                )
+            )
+        } else if (exact.isEmpty()) {
+            out.add(
+                RideSuggestion(
+                    "Make your mileage exact",
+                    "Your $avg km/L is estimated from the six-bar gauge (~0.85 L per bar). " +
+                        "Log two full-tank fills in a row and the app will switch to exact pump litres.",
+                )
+            )
+        }
+
+        if (valid.size >= 2) {
+            val best = valid.maxOf { it.segmentMileageKmL!! }
+            val worst = valid.minOf { it.segmentMileageKmL!! }
+            if (best - worst >= 4f) {
+                out.add(
+                    RideSuggestion(
+                        "Your fills vary by ${(best - worst).toInt()} km/L",
+                        "Best fill ${String.format(Locale.US, "%.1f", best)} km/L, worst " +
+                            "${String.format(Locale.US, "%.1f", worst)} km/L across ${valid.size} fills. " +
+                            "That gap is usually riding style (speed, hard braking), tyre pressure or short cold trips.",
+                    )
+                )
+            }
+        }
+
+        if (clusterAvgKmpl != null && avg != null) {
+            val diff = clusterAvgKmpl - avg
+            if (diff > 2f) {
+                out.add(
+                    RideSuggestion(
+                        "Cluster reads ${diff.toInt()} km/L higher than real",
+                        "The cluster shows $clusterAvgKmpl km/L, your fill-ups show " +
+                            "${String.format(Locale.US, "%.1f", avg)} km/L. Use the fill-up figure for range planning.",
+                    )
+                )
+            } else if (diff < -2f) {
+                out.add(
+                    RideSuggestion(
+                        "Your real mileage beats the cluster",
+                        "Fill-ups show ${String.format(Locale.US, "%.1f", avg)} km/L vs cluster $clusterAvgKmpl km/L. Good — keep doing what you are doing.",
+                    )
+                )
+            }
+        }
+
+        if (rides.isNotEmpty()) {
+            // Newest 10 rides, regardless of the order the caller passed.
+            val recent = rides.sortedByDescending { it.startTimeMs }.take(10)
+            val n = recent.size
+            val powerPct = (recent.sumOf { it.powerPct.toDouble() } / n).toFloat()
+            val ecoPct = (recent.sumOf { it.ecoPct.toDouble() } / n).toFloat()
+            val smoothPct = (recent.sumOf { it.smoothAccelPct.toDouble() } / n).toFloat()
+            val harshPerRide = recent.sumOf { it.harshBrakeCount }.toFloat() / n
+            val idleSec = recent.sumOf { it.idleSec.toDouble() }
+            val totalSec = recent.sumOf { it.durationSec.toDouble() }.coerceAtLeast(1.0)
+            val isgSec = recent.sumOf { it.isgActiveSec.toDouble() }
+            val idleShare = (idleSec / totalSec * 100.0).toFloat()
+            val avgTripKm = (recent.sumOf { it.distanceKm.toDouble() } / n).toFloat()
+            val isgShareOfIdle = if (idleSec > 0.0) (isgSec / idleSec * 100.0).toFloat() else 0f
+
+            if (powerPct > 25f) {
+                out.add(
+                    RideSuggestion(
+                        "You spend ${powerPct.toInt()}% of ride time above 65 km/h",
+                        "That is the Power zone where fuel burns fastest. Holding 35–50 km/h " +
+                            "(Eco zone, ${ecoPct.toInt()}% of your riding) is where long mileage comes from.",
+                    )
+                )
+            }
+            if (harshPerRide >= 1.5f) {
+                out.add(
+                    RideSuggestion(
+                        "Slow down earlier before braking",
+                        "${String.format(Locale.US, "%.1f", harshPerRide)} harsh brakes per ride across the last $n rides. " +
+                            "Each hard brake is wasted momentum and forces a harder throttle reopen.",
+                    )
+                )
+            }
+            if (smoothPct < 80f) {
+                out.add(
+                    RideSuggestion(
+                        "Ease the throttle on starts",
+                        "Only ${smoothPct.toInt()}% of your accelerations were smooth (last $n rides). " +
+                            "Rolling on gently from stops is the single easiest mileage gain.",
+                    )
+                )
+            }
+            if (idleShare > 15f && isgShareOfIdle < 60f) {
+                out.add(
+                    RideSuggestion(
+                        "Enable IntelliGo (ISG) at signals",
+                        "You idle ${idleShare.toInt()}% of ride time, and ISG covers only ${isgShareOfIdle.toInt()}% of that idle. " +
+                            "Engine-off at stops saves fuel on every red light.",
+                    )
+                )
+            }
+            if (avgTripKm < 4f) {
+                out.add(
+                    RideSuggestion(
+                        "Short trips keep mileage lower",
+                        "Your average trip is ${String.format(Locale.US, "%.1f", avgTripKm)} km. " +
+                            "The engine runs cold for a larger share of short rides; longer runs show the true mileage.",
+                    )
+                )
+            }
+            if (powerPct <= 25f && harshPerRide < 1.5f && smoothPct >= 80f && idleShare <= 15f) {
+                out.add(
+                    RideSuggestion(
+                        "Riding style looks efficient",
+                        "${ecoPct.toInt()}% Eco-zone time, ${smoothPct.toInt()}% smooth acceleration and " +
+                            "${String.format(Locale.US, "%.1f", harshPerRide)} harsh brakes per ride. Keep tyre pressure checked and you are near the best this scooter gives.",
+                    )
+                )
+            }
+        }
+
+        return out.take(5)
     }
 
     fun estRangeKm(fuelPct: Float, avgMileageKmL: Float): Float =

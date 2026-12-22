@@ -50,15 +50,69 @@ class FuelReportCalculatorTest {
     }
 
     @Test
-    fun segmentsCarryDistanceFuelAndCostPerKm() {
+    fun fullToFullUsesPumpLitresAtSecondFillAsExact() {
+        // Both fills full: the 3.0 L pumped at the second fill is exactly what
+        // was burned over 120 km -> 40.0 km/L, marked exact.
         val r1 = refill(1, 1000L, 1000f, 2.5f, 250f, preBars = 2, postBars = 6, full = true)
         val r2 = refill(2, 2000L, 1120f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
-        val segs = AnalyticsCalculator.computeSegments(listOf(r1, r2))
-        val seg = segs[1]
-        assertEquals(48f, seg.segmentMileageKmL!!, 0.05f)
+        val seg = AnalyticsCalculator.computeSegments(listOf(r1, r2))[1]
+        assertEquals(40f, seg.segmentMileageKmL!!, 0.05f)
         assertEquals(120f, seg.distanceKm!!, 0.01f)
-        assertEquals(2.5f, seg.fuelConsumedLiters!!, 0.05f)
+        assertEquals(3.0f, seg.fuelConsumedLiters!!, 0.01f)
         assertEquals(2.5f, seg.costPerKm!!, 0.01f)
+        assertTrue(seg.isExact)
+    }
+
+    @Test
+    fun shortOrTinySegmentsAreIgnoredAsNoise() {
+        val r1 = refill(1, 1000L, 1000f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
+        val r2 = refill(2, 2000L, 1010f, 0.3f, 30f, preBars = 5, postBars = 6, full = true)
+        val seg = AnalyticsCalculator.computeSegments(listOf(r1, r2))[1]
+        assertNull(seg.segmentMileageKmL)
+        assertFalse(seg.isExact)
+    }
+
+    @Test
+    fun weightedAveragePrefersExactSegmentsWhenAvailable() {
+        // Estimated segment 50 km/L, exact segment 40 km/L -> headline uses exact.
+        val r1 = refill(1, 1000L, 1000f, 2.0f, 200f, preBars = 4, postBars = 4, full = false)
+        val r2 = refill(2, 2000L, 1140f, 2.0f, 200f, preBars = 1, postBars = 5, full = false)
+        val r3 = refill(3, 3000L, 1260f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
+        val r4 = refill(4, 4000L, 1380f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
+        val segs = AnalyticsCalculator.computeSegments(listOf(r1, r2, r3, r4))
+        assertFalse(segs[1].isExact)
+        assertTrue(segs[3].isExact)
+        assertEquals(40f, AnalyticsCalculator.weightedAvgMileage(segs)!!, 0.05f)
+        assertTrue(AnalyticsCalculator.hasExactMileage(segs))
+    }
+
+    @Test
+    fun suggestionsExplainHowToGetExactMileageWithNoData() {
+        val tips = AnalyticsCalculator.mileageSuggestions(emptyList(), emptyList(), null)
+        assertEquals(1, tips.size)
+        assertTrue(tips[0].detail.contains("Full Tank"))
+    }
+
+    @Test
+    fun suggestionsFlagPowerZoneAndHarshBrakesFromRides() {
+        fun ride(i: Long, power: Float, harsh: Int, smooth: Float) = RideSessionEntity(
+            id = i, dateEpochDay = 20000L, startTimeMs = i * 1_000_000L,
+            endTimeMs = i * 1_000_000L + 600_000L, durationSec = 600, movingSec = 500,
+            idleSec = 100, isgActiveSec = 100, distanceKm = 12f, startOdometerKm = 1000f,
+            endOdometerKm = 1012f, topSpeedKmh = 70, avgSpeedKmh = 35f, ecoPct = 40f,
+            cruisePct = 30f, powerPct = power, harshBrakeCount = harsh, smoothAccelPct = smooth,
+            ecoScore = 65, estimatedFuelLiters = 0.3f, estimatedCostInr = 30f,
+        )
+        val r1 = refill(1, 1000L, 1000f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
+        val r2 = refill(2, 2000L, 1120f, 3.0f, 300f, preBars = 2, postBars = 6, full = true)
+        val segs = AnalyticsCalculator.computeSegments(listOf(r1, r2))
+        val rides = listOf(ride(1, 40f, 2, 70f), ride(2, 45f, 3, 65f))
+        val tips = AnalyticsCalculator.mileageSuggestions(segs, rides, 55)
+        assertTrue(tips.any { it.title.contains("above 65 km/h") || it.detail.contains("Power zone") })
+        assertTrue(tips.any { it.title.contains("braking") })
+        assertTrue(tips.any { it.detail.contains("smooth") })
+        assertTrue(tips.any { it.title.contains("Cluster reads") })
+        assertTrue(tips.size <= 5)
     }
 
     @Test

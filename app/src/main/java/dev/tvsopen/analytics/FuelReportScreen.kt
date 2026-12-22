@@ -144,6 +144,10 @@ fun FuelReportScreen(onBack: () -> Unit) {
     val validSegments = segments.filter { it.segmentMileageKmL != null }
     val bestKmL = validSegments.maxOfOrNull { it.segmentMileageKmL!! }
     val worstKmL = validSegments.minOfOrNull { it.segmentMileageKmL!! }
+    val exactMileage = remember(segments) { AnalyticsCalculator.hasExactMileage(segments) }
+    val suggestions = remember(segments, allRides, telemetry.avgEconomyKmpl) {
+        AnalyticsCalculator.mileageSuggestions(segments, allRides, telemetry.avgEconomyKmpl)
+    }
 
     val totalLiters = refills.sumOf { it.liters.toDouble() }.toFloat()
     val totalCost = refills.sumOf { it.costInr.toDouble() }.toFloat()
@@ -228,6 +232,7 @@ fun FuelReportScreen(onBack: () -> Unit) {
                     avgMileage = avgMileage,
                     clusterAvg = clusterAvg,
                     validSegmentCount = validSegments.size,
+                    exactMileage = exactMileage,
                     live = live,
                 )
             }
@@ -241,8 +246,9 @@ fun FuelReportScreen(onBack: () -> Unit) {
                         "Real-world mileage",
                         avgMileage?.let { "${fmt1(it)} km/L" } ?: "—",
                         when {
-                            avgMileage != null -> "${validSegments.size} fill-up segments"
-                            clusterAvg != null -> "Log fills for real km/L"
+                            avgMileage != null && exactMileage -> "${validSegments.size} segments • exact"
+                            avgMileage != null -> "${validSegments.size} segments • estimated"
+                            clusterAvg != null -> "Log 2 full fills for exact km/L"
                             else -> "Need 2+ fill-ups"
                         },
                         ReportGreen,
@@ -452,6 +458,27 @@ fun FuelReportScreen(onBack: () -> Unit) {
 
             item {
                 Column(Modifier.fillMaxWidth()) {
+                SectionHeader("Mileage Suggestions")
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ReportCard,
+                    border = BorderStroke(1.dp, ReportBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        suggestions.forEach { s ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(s.detail, color = ReportMuted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                }
+            }
+
+            item {
+                Column(Modifier.fillMaxWidth()) {
                 SectionHeader("Fuel Performance Checks")
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -558,6 +585,7 @@ private fun LiveFuelCard(
     avgMileage: Float?,
     clusterAvg: Float?,
     validSegmentCount: Int,
+    exactMileage: Boolean,
     live: Boolean,
 ) {
     Surface(
@@ -644,7 +672,8 @@ private fun LiveFuelCard(
                         else -> "Default"
                     },
                     when {
-                        avgMileage != null -> "$validSegmentCount segments"
+                        avgMileage != null && exactMileage -> "$validSegmentCount segments • exact"
+                        avgMileage != null -> "$validSegmentCount segments • est."
                         clusterAvg != null -> "${clusterAvg.toInt()} km/L from cluster"
                         else -> "45 km/L assumption"
                     },
@@ -785,7 +814,8 @@ private fun FillUpRow(
             segment?.let { s ->
                 if (s.segmentMileageKmL != null) {
                     Text(
-                        "Since previous fill: ${s.distanceKm?.let { "${fmt1(it)} km" } ?: "—"} on ${s.fuelConsumedLiters?.let { "${fmt1(it)} L" } ?: "—"} = ${fmt1(s.segmentMileageKmL)} km/L",
+                        "Since previous fill: ${s.distanceKm?.let { "${fmt1(it)} km" } ?: "—"} on ${s.fuelConsumedLiters?.let { "${fmt1(it)} L" } ?: "—"} = ${fmt1(s.segmentMileageKmL)} km/L " +
+                            (if (s.isExact) "• exact" else "• estimated"),
                         color = ReportGreen,
                         fontSize = 11.sp,
                     )

@@ -29,6 +29,12 @@ data class FullAppSnapshot(
     val prefs: Map<String, PrefEntry> = emptyMap(),
 )
 
+private fun JSONObject.optFloatOrNull(key: String): Float? =
+    if (!has(key) || isNull(key)) null else optDouble(key).toFloat()
+
+private fun JSONObject.optIntOrNull(key: String): Int? =
+    if (!has(key) || isNull(key)) null else optInt(key)
+
 object CloudSnapshotCodec {
 
     fun toJson(snapshot: FullAppSnapshot): JSONObject = JSONObject().apply {
@@ -50,6 +56,7 @@ object CloudSnapshotCodec {
                     put("isFullTank", r.isFullTank)
                     put("isAutoDetected", r.isAutoDetected)
                     put("isConfirmed", r.isConfirmed)
+                    put("notes", r.notes)
                 })
             }
         })
@@ -76,6 +83,24 @@ object CloudSnapshotCodec {
                     put("ecoScore", s.ecoScore)
                     put("estimatedFuelLiters", s.estimatedFuelLiters.toDouble())
                     put("estimatedCostInr", s.estimatedCostInr.toDouble())
+                    // Extra fields the tracker records; written as null when
+                    // absent so older backups still decode.
+                    put("startBatteryV", s.startBatteryV?.toDouble() ?: JSONObject.NULL)
+                    put("endBatteryV", s.endBatteryV?.toDouble() ?: JSONObject.NULL)
+                    put("peakEngineTempStatus", s.peakEngineTempStatus)
+                    put("startFuelBars", s.startFuelBars ?: JSONObject.NULL)
+                    put("endFuelBars", s.endFuelBars ?: JSONObject.NULL)
+                    put("peakEngineTempC", s.peakEngineTempC ?: JSONObject.NULL)
+                    put("maxEngineRpm", s.maxEngineRpm ?: JSONObject.NULL)
+                    put("avgThrottlePct", s.avgThrottlePct?.toDouble() ?: JSONObject.NULL)
+                    put("timeTo60Sec", s.timeTo60Sec?.toDouble() ?: JSONObject.NULL)
+                    put("tripFMeters", s.tripFMeters ?: JSONObject.NULL)
+                    put("clusterAvgKmpl", s.clusterAvgKmpl ?: JSONObject.NULL)
+                    put("clusterDteKm", s.clusterDteKm ?: JSONObject.NULL)
+                    put("serviceDue", s.serviceDue)
+                    put("milOn", s.milOn)
+                    put("milBlinkCode", s.milBlinkCode ?: JSONObject.NULL)
+                    put("sideStandTriggered", s.sideStandTriggered)
                 })
             }
         })
@@ -127,6 +152,7 @@ object CloudSnapshotCodec {
                         isFullTank = o.getBoolean("isFullTank"),
                         isAutoDetected = o.getBoolean("isAutoDetected"),
                         isConfirmed = o.getBoolean("isConfirmed"),
+                        notes = o.optString("notes", ""),
                     )
                 )
             }
@@ -160,6 +186,22 @@ object CloudSnapshotCodec {
                         ecoScore = o.getInt("ecoScore"),
                         estimatedFuelLiters = o.optDouble("estimatedFuelLiters", 0.0).toFloat(),
                         estimatedCostInr = o.optDouble("estimatedCostInr", 0.0).toFloat(),
+                        startBatteryV = o.optFloatOrNull("startBatteryV"),
+                        endBatteryV = o.optFloatOrNull("endBatteryV"),
+                        peakEngineTempStatus = o.optString("peakEngineTempStatus", "—"),
+                        startFuelBars = o.optIntOrNull("startFuelBars"),
+                        endFuelBars = o.optIntOrNull("endFuelBars"),
+                        peakEngineTempC = o.optIntOrNull("peakEngineTempC"),
+                        maxEngineRpm = o.optIntOrNull("maxEngineRpm"),
+                        avgThrottlePct = o.optFloatOrNull("avgThrottlePct"),
+                        timeTo60Sec = o.optFloatOrNull("timeTo60Sec"),
+                        tripFMeters = o.optIntOrNull("tripFMeters"),
+                        clusterAvgKmpl = o.optIntOrNull("clusterAvgKmpl"),
+                        clusterDteKm = o.optIntOrNull("clusterDteKm"),
+                        serviceDue = o.optBoolean("serviceDue", false),
+                        milOn = o.optBoolean("milOn", false),
+                        milBlinkCode = o.optIntOrNull("milBlinkCode"),
+                        sideStandTriggered = o.optBoolean("sideStandTriggered", false),
                     )
                 )
             }

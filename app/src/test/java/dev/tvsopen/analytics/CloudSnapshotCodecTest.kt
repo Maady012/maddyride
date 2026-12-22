@@ -21,6 +21,7 @@ class CloudSnapshotCodecTest {
             isFullTank = false,
             isAutoDetected = true,
             isConfirmed = true,
+            notes = "HP pump, near college",
         )
         val ride = RideSessionEntity(
             dateEpochDay = 20000L,
@@ -43,6 +44,14 @@ class CloudSnapshotCodecTest {
             ecoScore = 88,
             estimatedFuelLiters = 0.16f,
             estimatedCostInr = 17f,
+            startBatteryV = 12.4f,
+            endBatteryV = 12.1f,
+            startFuelBars = 4,
+            endFuelBars = 3,
+            clusterAvgKmpl = 54,
+            clusterDteKm = 180,
+            milOn = true,
+            sideStandTriggered = true,
         )
         val wp = SnapshotWaypoint(
             rideStartTimeMs = 1_700_000_100_000L,
@@ -74,8 +83,17 @@ class CloudSnapshotCodecTest {
         val decoded = CloudSnapshotCodec.fromJson(CloudSnapshotCodec.toJson(original))
         assertEquals(1, decoded.refills.size)
         assertEquals(refill.odometerKm, decoded.refills[0].odometerKm, 0.01f)
+        assertEquals("HP pump, near college", decoded.refills[0].notes)
         assertEquals(1, decoded.rides.size)
         assertEquals(ride.startTimeMs, decoded.rides[0].startTimeMs)
+        assertEquals(12.4f, decoded.rides[0].startBatteryV!!, 0.01f)
+        assertEquals(12.1f, decoded.rides[0].endBatteryV!!, 0.01f)
+        assertEquals(4, decoded.rides[0].startFuelBars)
+        assertEquals(3, decoded.rides[0].endFuelBars)
+        assertEquals(54, decoded.rides[0].clusterAvgKmpl)
+        assertEquals(180, decoded.rides[0].clusterDteKm)
+        assertTrue(decoded.rides[0].milOn)
+        assertTrue(decoded.rides[0].sideStandTriggered)
         assertEquals(1, decoded.waypoints.size)
         assertEquals(wp.latitude, decoded.waypoints[0].latitude, 0.0001)
         assertEquals("DARK", decoded.prefs["theme_mode"]?.value)
