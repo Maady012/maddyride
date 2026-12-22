@@ -47,41 +47,41 @@ internal fun HistoryAndBackupDialog(
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().padding(12.dp), shape = RoundedCornerShape(20.dp), color = CardBg) {
+        Surface(Modifier.fillMaxSize().padding(12.dp), shape = RoundedCornerShape(20.dp), color = AnCard) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Full Analytics History", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onExport, colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue), modifier = Modifier.weight(1f)) {
+                    Button(onClick = onExport, colors = ButtonDefaults.buttonColors(containerColor = AnBlue), modifier = Modifier.weight(1f)) {
                         Text("Export JSON", color = Color.White)
                     }
-                    OutlinedButton(onClick = onImport, border = BorderStroke(1.dp, CardBorder), modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = onImport, border = BorderStroke(1.dp, AnBorder), modifier = Modifier.weight(1f)) {
                         Text("Import JSON", color = Color.White)
                     }
                 }
                 Button(
                     onClick = onExportCsv,
-                    colors = ButtonDefaults.buttonColors(containerColor = EcoGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = AnGreen),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Export Monthly & Daily CSV (Excel)", color = Color.Black, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Tap the pencil on a fill-up to edit it", color = TextMuted, fontSize = 11.sp)
+                Text("Tap the pencil on a fill-up to edit it", color = AnMuted, fontSize = 11.sp)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(refills, key = { it.id }) { r ->
-                        Surface(shape = RoundedCornerShape(12.dp), color = SubTileBg, modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = AnSub, modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text("${fmt.format(Date(r.timestamp))} • ${if (r.isFullTank) "Full Tank" else "Partial (+${r.postFillBars - r.preFillBars} bars)"}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("${String.format(Locale.US, "%.2f", r.liters)} L • ₹${r.costInr.toInt()} @ ${r.odometerKm.toInt()} km", color = TextMuted, fontSize = 12.sp)
+                                    Text("${String.format(Locale.US, "%.2f", r.liters)} L • ₹${r.costInr.toInt()} @ ${r.odometerKm.toInt()} km", color = AnMuted, fontSize = 12.sp)
                                 }
                                 IconButton(onClick = { onEdit(r) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit fill-up", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit fill-up", tint = AnBlue, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

@@ -203,7 +203,7 @@ fun AnalyticsScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgOled)
+            .background(AnBg)
             .padding(horizontal = 16.dp)
             .padding(top = 14.dp)
     ) {
@@ -216,7 +216,7 @@ fun AnalyticsScreen() {
             Text("Analytics", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = PrimaryBlue,
+                color = AnBlue,
                 modifier = Modifier.clickable {
                     confirmTarget = null
                     showLogSheet = true
@@ -244,7 +244,7 @@ fun AnalyticsScreen() {
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (live) EcoGreen else PowerOrange))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (live) AnGreen else AnOrange))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     when {
@@ -252,7 +252,7 @@ fun AnalyticsScreen() {
                         lastKnownAt > 0L -> "Jupiter 125 • Offline • last known ${formatLastUpdated(lastKnownAt, nowMs)}"
                         else -> "Jupiter 125 • Offline"
                     },
-                    color = TextMuted,
+                    color = AnMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -261,8 +261,8 @@ fun AnalyticsScreen() {
             Spacer(Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = PrimaryBlue.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.35f)),
+                color = AnBlue.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, AnBlue.copy(alpha = 0.35f)),
                 modifier = Modifier.clickable { showHistoryDialog = true },
             ) {
                 Row(
@@ -270,10 +270,10 @@ fun AnalyticsScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(Icons.Filled.CloudDone, null, tint = PrimaryBlue, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Filled.CloudDone, null, tint = AnBlue, modifier = Modifier.size(14.dp))
                     Text(
                         syncText,
-                        color = PrimaryBlue,
+                        color = AnBlue,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -304,8 +304,8 @@ fun AnalyticsScreen() {
             val u = unconfirmed.first()
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = PowerOrange.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, PowerOrange),
+                color = AnOrange.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, AnOrange),
                 modifier = Modifier.fillMaxWidth().clickable {
                     confirmTarget = u
                     showLogSheet = true
@@ -316,15 +316,15 @@ fun AnalyticsScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Filled.LocalGasStation, null, tint = PowerOrange, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.LocalGasStation, null, tint = AnOrange, modifier = Modifier.size(18.dp))
                     Text(
                         "Confirm Auto-Refill (+${u.postFillBars - u.preFillBars} bars @ ${u.odometerKm.toInt()} km)",
-                        color = PowerOrange,
+                        color = AnOrange,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
-                    Icon(Icons.Filled.ChevronRight, null, tint = PowerOrange, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.ChevronRight, null, tint = AnOrange, modifier = Modifier.size(18.dp))
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -383,7 +383,7 @@ fun AnalyticsScreen() {
                     serviceDays = servicePred.estimatedDays,
                     serviceTier = servicePred.tierLabel,
                     odoKm = odoKm,
-                    batteryV = telemetry.batteryVoltage,
+                    batteryV = telemetry.batteryVoltage?.let { it / 10f },
                     rpm = telemetry.engineRpm,
                     fuelBars = telemetry.fuelBars,
                     onRideClick = { selectedRideId = it },
@@ -462,7 +462,7 @@ private fun AnalyticsTabBar(selected: AnalyticsTab, onSelect: (AnalyticsTab) -> 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SubTileBg)
+            .background(AnSub)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -472,14 +472,14 @@ private fun AnalyticsTabBar(selected: AnalyticsTab, onSelect: (AnalyticsTab) -> 
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (active) PrimaryBlue else Color.Transparent)
+                    .background(if (active) AnBlue else Color.Transparent)
                     .clickable { onSelect(t) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     t.label,
-                    color = if (active) Color.White else TextMuted,
+                    color = if (active) Color.White else AnMuted,
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
