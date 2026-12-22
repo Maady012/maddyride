@@ -4,6 +4,11 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.4.2 — 2026-12-22 (versionCode 57)
+
+- **Updates can no longer wipe your data.** The database upgrade path used to drop every table when the schema changed, which would have erased all rides, fill-ups and routes on a future update. It now adds missing columns in place, and a new Robolectric test upgrades an old database and proves every row survives.
+- **Backups are complete now.** Export used to leave out fill-up notes, battery voltage, engine temperature, RPM, throttle, 0–60 time, trip F metres, cluster economy/DTE, service/MIL/side-stand flags and **all route waypoints**. Export format v3 includes them; importing a v2 backup still works (missing fields fall back to defaults), and a round-trip test checks every field.
+
 ## v4.4.1 — 2026-12-22 (versionCode 56)
 
 - **Analytics accuracy audit** (data fetching, formulas and outputs traced end to end):
