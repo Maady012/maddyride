@@ -130,16 +130,18 @@ fun FuelReportScreen(onBack: () -> Unit) {
     val segmentById = remember(segments) { segments.associateBy { it.refill.id } }
     val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) }
     val clusterAvg = telemetry.avgEconomyKmpl?.toFloat()
-    val effMileage = avgMileage ?: clusterAvg ?: 45f
+    // Real fill-up mileage first, then the cluster's own figure. With neither,
+    // range tiles show "—" rather than a made-up default km/L.
+    val effMileage: Float? = avgMileage ?: clusterAvg
 
     val fuelBars = telemetry.fuelBars
     val hasFuel = fuelBars?.let { it in 0..Telemetry.FUEL_BAR_MAX } == true
     val usableBars = if (hasFuel) fuelBars!! else 0
     val fuelPct = if (hasFuel) usableBars.toFloat() / Telemetry.FUEL_BAR_MAX * 100f else 0f
     val tankLiters = AnalyticsCalculator.currentTankLiters(fuelPct)
-    val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
-    val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
-    val fullTankRange = (AnalyticsCalculator.TANK_LITERS * effMileage).toInt()
+    val estRange = effMileage?.let { AnalyticsCalculator.estRangeKm(fuelPct, it).toInt() }
+    val projRefill = effMileage?.let { AnalyticsCalculator.projectedRefillKm(fuelPct, it).toInt() }
+    val fullTankRange = effMileage?.let { (AnalyticsCalculator.TANK_LITERS * it).toInt() }
 
     val validSegments = segments.filter { it.segmentMileageKmL != null }
     val bestKmL = validSegments.maxOfOrNull { it.segmentMileageKmL!! }
@@ -152,10 +154,10 @@ fun FuelReportScreen(onBack: () -> Unit) {
     val totalLiters = refills.sumOf { it.liters.toDouble() }.toFloat()
     val totalCost = refills.sumOf { it.costInr.toDouble() }.toFloat()
     val avgPrice = if (totalLiters > 0f) totalCost / totalLiters else 0f
-    val trackedKm = if (chronoRefills.size >= 2) {
-        chronoRefills.last().odometerKm - chronoRefills.first().odometerKm
-    } else 0f
-    val costPerKm = if (trackedKm > 0f) totalCost / trackedKm else 0f
+    // Only the fuel bought after the first fill was burned over the tracked
+    // distance; the first fill just topped the tank up for that span.
+    val (trackedKm, burnedCost) = remember(chronoRefills) { AnalyticsCalculator.trackedBurn(chronoRefills) }
+    val costPerKm = if (trackedKm > 0f) burnedCost / trackedKm else 0f
 
     val perf = remember(allRides) { AnalyticsCalculator.performanceSummary(allRides) }
     val monthly = remember(refills, allRides) {
@@ -163,8 +165,9 @@ fun FuelReportScreen(onBack: () -> Unit) {
     }
     val warnings = remember(chronoRefills) { AnalyticsCalculator.refillWarnings(chronoRefills) }
     val fallbackOdo = telemetry.odometerKm?.toFloat()
-        ?: RidePrefs.load(ctx).lastOdometerKm
+        ?: RidePrefs.load(ctx).lastOdometerKm.takeIf { it > 0f }
         ?: allRides.firstOrNull()?.endOdometerKm
+        ?: chronoRefills.lastOrNull()?.odometerKm
         ?: 0f
 
     Column(
@@ -336,7 +339,7 @@ fun FuelReportScreen(onBack: () -> Unit) {
                                 color = ReportMuted,
                                 fontSize = 11.sp,
                             )
-                            FuelTrendChart(segments.takeLast(8))
+                            FuelTrendChart(validSegments.takeLast(8))
                             val lastValid = validSegments.last().segmentMileageKmL!!
                             Text(
                                 "Latest segment: ${fmt1(lastValid)} km/L" +
@@ -578,10 +581,10 @@ private fun LiveFuelCard(
     bars: Int,
     fuelPct: Float,
     tankLiters: Float,
-    estRange: Int,
-    projRefill: Int,
-    fullTankRange: Int,
-    effMileage: Float,
+    estRange: Int?,
+    projRefill: Int?,
+    fullTankRange: Int?,
+    effMileage: Float?,
     avgMileage: Float?,
     clusterAvg: Float?,
     validSegmentCount: Int,
@@ -643,14 +646,18 @@ private fun LiveFuelCard(
                 MetricTile(
                     Modifier.weight(1f),
                     "Est. range",
-                    if (hasFuel) "$estRange km" else "—",
-                    if (hasFuel) "at ${effMileage.toInt()} km/L" else "needs fuel bars",
+                    if (hasFuel && estRange != null) "$estRange km" else "—",
+                    when {
+                        hasFuel && estRange != null && effMileage != null -> "at ${effMileage.toInt()} km/L"
+                        hasFuel -> "needs fill-up mileage"
+                        else -> "needs fuel bars"
+                    },
                     ReportGreen,
                 )
                 MetricTile(
                     Modifier.weight(1f),
                     "Until reserve",
-                    if (hasFuel) "$projRefill km" else "—",
+                    if (hasFuel && projRefill != null) "$projRefill km" else "—",
                     "0.8 L reserve kept",
                     ReportOrange,
                 )
@@ -659,23 +666,27 @@ private fun LiveFuelCard(
                 MetricTile(
                     Modifier.weight(1f),
                     "Full tank range",
-                    "$fullTankRange km",
-                    "${fmt1(AnalyticsCalculator.TANK_LITERS)} L × ${effMileage.toInt()} km/L",
+                    if (fullTankRange != null) "$fullTankRange km" else "—",
+                    if (effMileage != null) {
+                        "${fmt1(AnalyticsCalculator.TANK_LITERS)} L × ${effMileage.toInt()} km/L"
+                    } else {
+                        "needs fill-up mileage"
+                    },
                     Color.White,
                 )
                 MetricTile(
                     Modifier.weight(1f),
-                    "Economy source",
+                    "Mileage source",
                     when {
                         avgMileage != null -> "Fill-ups"
                         clusterAvg != null -> "Cluster"
-                        else -> "Default"
+                        else -> "—"
                     },
                     when {
                         avgMileage != null && exactMileage -> "$validSegmentCount segments • exact"
                         avgMileage != null -> "$validSegmentCount segments • est."
                         clusterAvg != null -> "${clusterAvg.toInt()} km/L from cluster"
-                        else -> "45 km/L assumption"
+                        else -> "Log 2 full-tank fills"
                     },
                     Color.White,
                 )

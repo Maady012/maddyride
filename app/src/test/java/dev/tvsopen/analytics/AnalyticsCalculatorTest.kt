@@ -53,6 +53,28 @@ class AnalyticsCalculatorTest {
     }
 
     @Test
+    fun harshBrakeIsDetectedFromTenHzFramesUsingElapsedTime() {
+        // Frames arrive every 100 ms: 1 s at 60 km/h then down to 50 km/h.
+        // Comparing per-frame deltas (old bug) needed >28 km/h in one frame.
+        val sampler = BehaviorSampler()
+        for (i in 0..10) sampler.onTick(60f, false, i * 100L)
+        for (i in 11..16) sampler.onTick(50f, false, i * 100L)
+        assertEquals(1, sampler.snapshot().harshBrakeCount)
+    }
+
+    @Test
+    fun zonePercentagesAreTimeSharesNotFrameCounts() {
+        val sampler = BehaviorSampler()
+        // 1 s idle then 9 s at 40 km/h, sampled every 100 ms.
+        for (i in 0..10) sampler.onTick(0f, false, i * 100L)
+        for (i in 11..100) sampler.onTick(40f, false, i * 100L)
+        val snap = sampler.snapshot()
+        assertEquals(10f, snap.idlePct, 3f)
+        assertEquals(90f, snap.ecoPct, 3f)
+        assertEquals(40f, snap.avgSpeedKmh, 4f)
+    }
+
+    @Test
     fun serviceMilestonePrediction() {
         val p1 = AnalyticsCalculator.predictService(500f, 25f)
         assertEquals(750, p1.nextMilestoneKm)

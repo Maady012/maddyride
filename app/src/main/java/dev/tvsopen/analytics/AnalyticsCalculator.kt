@@ -160,8 +160,10 @@ object AnalyticsCalculator {
     }
 
     /**
-     * Fuel spend per calendar month (newest first), joining fuel fills with
-     * the distance ridden in the same month for an estimated km/L.
+     * Fuel spend per calendar month (newest first). Distance is the km ridden
+     * in the month; the km/L figure comes only from usable tank-to-tank fill
+     * segments ending in that month, so it never divides one month's riding by
+     * another month's fill-up litres. Null until a usable segment exists.
      */
     fun monthlyFuelSummary(
         refills: List<RefillEntity>,
@@ -169,6 +171,10 @@ object AnalyticsCalculator {
     ): List<MonthlyFuelSummary> {
         if (refills.isEmpty() && rides.isEmpty()) return emptyList()
         val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        val segmentsByMonth = computeSegments(refills.sortedBy { it.timestamp })
+            .filter { it.segmentMileageKmL != null && it.distanceKm != null && it.fuelConsumedLiters != null }
+            .groupBy { monthFmt.format(Date(it.refill.timestamp)) }
+
         val byMonth = linkedMapOf<String, Triple<MutableList<RefillEntity>, Float, Int>>()
         fun bucket(key: String) = byMonth.getOrPut(key) { Triple(mutableListOf(), 0f, 0) }
         for (r in refills) {
@@ -183,16 +189,33 @@ object AnalyticsCalculator {
         return byMonth.entries.sortedByDescending { it.key }.map { (key, v) ->
             val liters = v.first.sumOf { it.liters.toDouble() }.toFloat()
             val cost = v.first.sumOf { it.costInr.toDouble() }.toFloat()
-            val km = v.second
+            val monthSegs = segmentsByMonth[key].orEmpty()
+            val segKm = monthSegs.sumOf { it.distanceKm!!.toDouble() }.toFloat()
+            val segFuel = monthSegs.sumOf { it.fuelConsumedLiters!!.toDouble() }.toFloat()
+            val km = if (segKm > 0f) segKm else v.second
             MonthlyFuelSummary(
                 monthKey = key,
                 fills = v.first.size,
                 liters = liters,
                 costInr = cost,
                 distanceKm = km,
-                mileageKmL = if (liters > 0f && km > 0f) km / liters else null,
+                mileageKmL = if (segFuel > 0.05f) segKm / segFuel else null,
             )
         }
+    }
+
+    /**
+     * Distance actually covered and cost of the fuel burned between the first
+     * and the last logged fill. The first fill only tops the tank up for that
+     * span, so its litres/cost are excluded — otherwise cost per km is
+     * overstated by one fill.
+     */
+    fun trackedBurn(refills: List<RefillEntity>): Pair<Float, Float> {
+        val sorted = refills.sortedBy { it.timestamp }
+        if (sorted.size < 2) return 0f to 0f
+        val km = (sorted.last().odometerKm - sorted.first().odometerKm).coerceAtLeast(0f)
+        val burnedCost = sorted.drop(1).sumOf { it.costInr.toDouble() }.toFloat()
+        return km to burnedCost
     }
 
     /** Human-readable reason a fill-up form cannot be saved yet, or null when valid. */
@@ -280,10 +303,11 @@ object AnalyticsCalculator {
                 )
             )
         } else if (exact.isEmpty()) {
+            val avgText = avg?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
             out.add(
                 RideSuggestion(
                     "Make your mileage exact",
-                    "Your $avg km/L is estimated from the six-bar gauge (~0.85 L per bar). " +
+                    "Your $avgText km/L is estimated from the six-bar gauge (~0.85 L per bar). " +
                         "Log two full-tank fills in a row and the app will switch to exact pump litres.",
                 )
             )
@@ -334,10 +358,8 @@ object AnalyticsCalculator {
             val harshPerRide = recent.sumOf { it.harshBrakeCount }.toFloat() / n
             val idleSec = recent.sumOf { it.idleSec.toDouble() }
             val totalSec = recent.sumOf { it.durationSec.toDouble() }.coerceAtLeast(1.0)
-            val isgSec = recent.sumOf { it.isgActiveSec.toDouble() }
             val idleShare = (idleSec / totalSec * 100.0).toFloat()
             val avgTripKm = (recent.sumOf { it.distanceKm.toDouble() } / n).toFloat()
-            val isgShareOfIdle = if (idleSec > 0.0) (isgSec / idleSec * 100.0).toFloat() else 0f
 
             if (powerPct > 25f) {
                 out.add(
@@ -366,12 +388,12 @@ object AnalyticsCalculator {
                     )
                 )
             }
-            if (idleShare > 15f && isgShareOfIdle < 60f) {
+            if (idleShare > 15f) {
                 out.add(
                     RideSuggestion(
-                        "Enable IntelliGo (ISG) at signals",
-                        "You idle ${idleShare.toInt()}% of ride time, and ISG covers only ${isgShareOfIdle.toInt()}% of that idle. " +
-                            "Engine-off at stops saves fuel on every red light.",
+                        "Switch off at long signals",
+                        "You idle ${idleShare.toInt()}% of ride time. Engine-off idling (IntelliGo) while " +
+                            "waiting at long red lights avoids burning fuel for nothing.",
                     )
                 )
             }
@@ -445,32 +467,43 @@ object AnalyticsCalculator {
     }
 }
 
+/**
+ * Turns live sample ticks into ride behaviour stats.
+ *
+ * Telemetry arrives at the BLE frame rate (often ~10 Hz, not 1 Hz), so every
+ * number here is integrated over elapsed time instead of counting samples:
+ * zone percentages are true time shares, and acceleration compares the current
+ * speed with the speed ~0.5 s earlier so frame-to-frame jitter is not read as
+ * a hard brake or a smooth start.
+ */
 class BehaviorSampler {
-    private var totalSamples = 0
-    private var idleSamples = 0
-    private var isgSec = 0
-    private var ecoSamples = 0
-    private var cruiseSamples = 0
-    private var powerSamples = 0
+    private var totalSec = 0f
+    private var idleSec = 0f
+    private var isgSec = 0f
+    private var ecoSec = 0f
+    private var cruiseSec = 0f
+    private var powerSec = 0f
     private var topSpeed = 0
-    private var speedSum = 0f
+    private var speedWeighted = 0f
 
-    private var prevSpeedKmh: Float? = null
+    private val recentSamples = ArrayDeque<Pair<Long, Float>>()
+    private var lastTickMs: Long? = null
     private var lastHarshBrakeMs: Long = -10_000L
     private var harshBrakes = 0
     private var posAccelSamples = 0
     private var smoothAccelSamples = 0
 
     fun reset() {
-        totalSamples = 0
-        idleSamples = 0
-        isgSec = 0
-        ecoSamples = 0
-        cruiseSamples = 0
-        powerSamples = 0
+        totalSec = 0f
+        idleSec = 0f
+        isgSec = 0f
+        ecoSec = 0f
+        cruiseSec = 0f
+        powerSec = 0f
         topSpeed = 0
-        speedSum = 0f
-        prevSpeedKmh = null
+        speedWeighted = 0f
+        recentSamples.clear()
+        lastTickMs = null
         lastHarshBrakeMs = -10_000L
         harshBrakes = 0
         posAccelSamples = 0
@@ -478,55 +511,73 @@ class BehaviorSampler {
     }
 
     fun onTick(speedKmh: Float, isgActive: Boolean, nowMs: Long) {
-        totalSamples++
+        val prevMs = lastTickMs
+        val elapsedMs = if (prevMs == null) 0L else (nowMs - prevMs).coerceIn(0L, MAX_TICK_GAP_MS)
+        // First sample (or a repeated frame timestamp) carries negligible weight.
+        val dtSec = if (elapsedMs > 0L) elapsedMs / 1000f else 0.001f
         val spd = speedKmh.coerceAtLeast(0f)
+
+        totalSec += dtSec
         if (spd.roundToInt() > topSpeed) topSpeed = spd.roundToInt()
-        speedSum += spd
+        speedWeighted += spd * dtSec
 
         when {
             spd < 1f -> {
-                idleSamples++
-                if (isgActive) isgSec++
+                idleSec += dtSec
+                if (isgActive) isgSec += dtSec
             }
-            spd <= 50f -> ecoSamples++
-            spd <= 65f -> cruiseSamples++
-            else -> powerSamples++
+            spd <= 50f -> ecoSec += dtSec
+            spd <= 65f -> cruiseSec += dtSec
+            else -> powerSec += dtSec
         }
 
-        prevSpeedKmh?.let { prev ->
-            val accelMs2 = (spd - prev) / 3.6f
-            if (accelMs2 < -2.8f && (nowMs - lastHarshBrakeMs) >= 3_000L) {
-                harshBrakes++
-                lastHarshBrakeMs = nowMs
-            }
-            if (accelMs2 > 0f) {
-                posAccelSamples++
-                if (accelMs2 <= 1.8f) smoothAccelSamples++
+        while (recentSamples.isNotEmpty() && nowMs - recentSamples.first().first > ACCEL_WINDOW_MS * 2) {
+            recentSamples.removeFirst()
+        }
+        val ref = recentSamples.lastOrNull { nowMs - it.first >= ACCEL_WINDOW_MS }
+        if (ref != null) {
+            val windowSec = (nowMs - ref.first) / 1000f
+            if (windowSec > 0f) {
+                val accelMs2 = (spd - ref.second) / 3.6f / windowSec
+                if (accelMs2 < -2.8f && (nowMs - lastHarshBrakeMs) >= 3_000L) {
+                    harshBrakes++
+                    lastHarshBrakeMs = nowMs
+                }
+                if (accelMs2 > 0.5f) {
+                    posAccelSamples++
+                    if (accelMs2 <= 1.8f) smoothAccelSamples++
+                }
             }
         }
-        prevSpeedKmh = spd
+        recentSamples.addLast(nowMs to spd)
+        lastTickMs = nowMs
     }
 
     fun snapshot(): BehaviorStats {
-        val n = max(1, totalSamples).toFloat()
-        val ecoPct = (ecoSamples / n) * 100f
-        val cruisePct = (cruiseSamples / n) * 100f
-        val powerPct = (powerSamples / n) * 100f
-        val idlePct = (idleSamples / n) * 100f
+        val n = max(0.001f, totalSec)
+        val ecoPct = (ecoSec / n) * 100f
+        val cruisePct = (cruiseSec / n) * 100f
+        val powerPct = (powerSec / n) * 100f
+        val idlePct = (idleSec / n) * 100f
         val smoothPct = if (posAccelSamples > 0) (smoothAccelSamples.toFloat() / posAccelSamples) * 100f else 100f
         val (score, label) = AnalyticsCalculator.computeEcoScore(ecoPct, smoothPct, powerPct, harshBrakes)
         return BehaviorStats(
             topSpeedKmh = topSpeed,
-            avgSpeedKmh = speedSum / n,
+            avgSpeedKmh = speedWeighted / n,
             ecoPct = ecoPct,
             cruisePct = cruisePct,
             powerPct = powerPct,
             idlePct = idlePct,
-            isgActiveSec = isgSec,
+            isgActiveSec = isgSec.roundToInt(),
             harshBrakeCount = harshBrakes,
             smoothAccelPct = smoothPct,
             ecoScore = score,
             profileLabel = label
         )
+    }
+
+    private companion object {
+        const val MAX_TICK_GAP_MS = 5_000L
+        const val ACCEL_WINDOW_MS = 500L
     }
 }

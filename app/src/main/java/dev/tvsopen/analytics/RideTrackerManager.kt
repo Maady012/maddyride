@@ -9,7 +9,8 @@ import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.max
 
 class RideTrackerManager(
@@ -258,7 +259,9 @@ class RideTrackerManager(
         val estCost = estFuel * DEFAULT_FUEL_PRICE_INR
 
         val entity = RideSessionEntity(
-            dateEpochDay = LocalDate.now().toEpochDay(),
+            // Group by the day the ride started, not the day it was saved
+            // (a ride crossing midnight would otherwise land on the next day).
+            dateEpochDay = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay(),
             startTimeMs = startMs,
             endTimeMs = nowMs,
             durationSec = durationSec,

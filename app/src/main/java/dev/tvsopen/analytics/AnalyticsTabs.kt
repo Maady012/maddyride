@@ -56,7 +56,7 @@ internal fun GlanceStrip(
     displayMileage: Float?,
     mileageSource: String,
     hasFuel: Boolean,
-    estRange: Int,
+    estRange: Int?,
     fuelPct: Float,
     live: Boolean,
     lastKnownAt: Long,
@@ -89,17 +89,18 @@ internal fun GlanceStrip(
                 Text("EST. RANGE", color = AnMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (hasFuel) "~$estRange" else "—",
+                    if (hasFuel && estRange != null) "~$estRange" else "—",
                     color = Color.White,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     when {
-                        hasFuel && !live -> "km • ${fuelPct.toInt()}% • last known"
-                        hasFuel -> "km • ${fuelPct.toInt()}%"
-                        lastKnownAt > 0L -> "no fuel reading"
-                        else -> "Offline"
+                        !hasFuel && lastKnownAt > 0L -> "no fuel reading"
+                        !hasFuel -> "Offline"
+                        estRange == null -> "log 2 fills for km"
+                        !live -> "km • ${fuelPct.toInt()}% • last known"
+                        else -> "km • ${fuelPct.toInt()}%"
                     },
                     color = AnMuted,
                     fontSize = 11.sp,
@@ -262,11 +263,11 @@ internal fun FuelTab(
     hasFuel: Boolean,
     fuelPct: Float,
     tankLiters: Float,
-    estRange: Int,
-    projRefill: Int,
+    estRange: Int?,
+    projRefill: Int?,
     live: Boolean,
     monthCost: Float,
-    costPerKm: Float,
+    costPerKm: Float?,
     lastKnownAt: Long,
     onOpenReport: () -> Unit,
     onEditRefill: (RefillEntity) -> Unit,
@@ -289,7 +290,12 @@ internal fun FuelTab(
                         Icon(Icons.Filled.LocalGasStation, null, tint = AnGreen, modifier = Modifier.size(18.dp))
                         Column {
                             Text("Fuel & Tank", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text("${refills.size} fill-ups • tap for full report", color = AnMuted, fontSize = 11.sp)
+                            Text(
+                                (if (refills.size == 1) "1 fill-up" else "${refills.size} fill-ups") +
+                                    " • tap for full report",
+                                color = AnMuted,
+                                fontSize = 11.sp,
+                            )
                         }
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = AnMuted, modifier = Modifier.size(18.dp))
@@ -330,22 +336,21 @@ internal fun FuelTab(
                     MetricCard(
                         Modifier.weight(1f),
                         "Est. range",
-                        if (hasFuel) "~$estRange km" else "—",
-                        if (hasFuel) {
-                            if (live) "tank × mileage" else "last known"
-                        } else if (lastKnownAt > 0L) {
-                            "no fuel reading"
-                        } else {
-                            "connect scooter"
+                        if (hasFuel && estRange != null) "~$estRange km" else "—",
+                        when {
+                            hasFuel && estRange != null -> if (live) "tank × mileage" else "last known"
+                            hasFuel -> "needs fill-up mileage"
+                            lastKnownAt > 0L -> "no fuel reading"
+                            else -> "connect scooter"
                         },
-                        if (hasFuel) AnGreen else AnMuted,
+                        if (hasFuel && estRange != null) AnGreen else AnMuted,
                     )
                     MetricCard(
                         Modifier.weight(1f),
                         "Until reserve",
-                        if (hasFuel) "~$projRefill km" else "—",
+                        if (hasFuel && projRefill != null) "~$projRefill km" else "—",
                         "0.8 L reserve kept",
-                        if (hasFuel) AnOrange else AnMuted,
+                        if (hasFuel && projRefill != null) AnOrange else AnMuted,
                     )
                 }
 
@@ -357,7 +362,11 @@ internal fun FuelTab(
                         fontSize = 12.sp,
                     )
                     Text(
-                        "Month: " + if (monthCost > 0f) "₹${monthCost.toInt()} (₹${f1(costPerKm)}/km)" else "—",
+                        "Month: " + when {
+                            monthCost <= 0f -> "—"
+                            costPerKm != null -> "₹${monthCost.toInt()} (₹${f1(costPerKm)}/km)"
+                            else -> "₹${monthCost.toInt()}"
+                        },
                         color = AnMuted,
                         fontSize = 12.sp,
                     )
@@ -472,7 +481,8 @@ internal fun RidesTipsTab(
                         val m = (weeklySec % 3600) / 60
                         Text(
                             if (allRides.isNotEmpty()) {
-                                "Today ${f1(todayKm)} km • Week ${weeklyKm.toInt()} km (${h}h ${m}m) • ${f1(co2Saved)} kg CO₂"
+                                "Today ${f1(todayKm)} km • Week ${weeklyKm.toInt()} km (${h}h ${m}m)" +
+                                    (if (co2Saved > 0f) " • ${f1(co2Saved)} kg CO₂" else "")
                             } else {
                                 "Today ${f1(todayKm)} km • Auto-saves on key-off"
                             },

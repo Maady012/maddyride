@@ -112,6 +112,10 @@ class FuelReportCalculatorTest {
         assertTrue(tips.any { it.title.contains("braking") })
         assertTrue(tips.any { it.detail.contains("smooth") })
         assertTrue(tips.any { it.title.contains("Cluster reads") })
+        // Idle > 15% gives a switch-off tip, but never claims a measured ISG %
+        // (the telemetry has no ISG flag, so that figure would always be 0).
+        assertTrue(tips.any { it.title.contains("Switch off") })
+        assertFalse(tips.any { it.detail.contains("ISG covers") })
         assertTrue(tips.size <= 5)
     }
 
@@ -205,9 +209,24 @@ class FuelReportCalculatorTest {
         assertEquals("2026-02", summary[0].monthKey)
         assertEquals(1, summary[0].fills)
         assertEquals(210f, summary[0].costInr, 0.01f)
+        // The segment ending at the Feb fill covers the 120 km since the Jan
+        // fill on 3.0 L -> 40 km/L, assigned to the month it was pumped.
+        assertEquals(120f, summary[0].distanceKm, 0.01f)
+        assertEquals(40f, summary[0].mileageKmL!!, 0.01f)
         assertEquals("2026-01", summary[1].monthKey)
         assertEquals(120f, summary[1].distanceKm, 0.01f)
-        assertEquals(40f, summary[1].mileageKmL!!, 0.01f)
+        // No usable segment ends in January, so no guessed km/L for that month.
+        assertNull(summary[1].mileageKmL)
+    }
+
+    @Test
+    fun trackedBurnExcludesTheFirstFill() {
+        val r1 = refill(1, 1000L, 1000f, 3.0f, 300f)
+        val r2 = refill(2, 2000L, 1120f, 2.4f, 240f)
+        val (km, cost) = AnalyticsCalculator.trackedBurn(listOf(r1, r2))
+        assertEquals(120f, km, 0.01f)
+        assertEquals(240f, cost, 0.01f)
+        assertEquals(0f, AnalyticsCalculator.trackedBurn(listOf(r1)).first, 0.01f)
     }
 
     @Test

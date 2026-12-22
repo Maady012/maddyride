@@ -4,6 +4,19 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.4.1 — 2026-12-22 (versionCode 56)
+
+- **Analytics accuracy audit** (data fetching, formulas and outputs traced end to end):
+  - **Rides group by start day.** A ride crossing midnight was saved under the next day, skewing "Today" and "This week".
+  - **Riding-style stats are time-based now.** Telemetry arrives at the BLE frame rate (~10 Hz), not once a second. Harsh brakes and smooth starts now measure acceleration over a 0.5 s window of real elapsed time (the old per-frame math missed almost every hard brake and called nearly every start smooth). Eco/Cruise/Power shares, idle share, ISG seconds and average speed are true time shares.
+  - **No invented range.** Est. range / until-reserve show "—" until a real km/L exists (fill-ups or cluster) instead of silently assuming 45 km/L. CO₂ saved is hidden until there is a real figure. Same for the Full Fuel Report card.
+  - **Fuel tab ₹/km** no longer divides the month's fuel cost by a 1 km placeholder when no rides were logged that month (it showed a huge ₹/km).
+  - **Running cost fixed.** Full Fuel Report "Running cost" now excludes the first fill-up (it only topped the tank for the tracked distance), so ₹/km is not overstated by one fill.
+  - **Monthly summary km/L** now comes from fill segments ending in that month, instead of dividing one month's riding by another month's fill litres (null when no segment ends in the month).
+  - **No fake ISG measurement.** The suggestion no longer claims "ISG covers X% of idle" (the telemetry has no ISG flag, so it was always 0%); high idle share now gives a plain switch-off tip.
+  - **Battery tile fixed.** Rides & Tips showed 1.2 V instead of 12.4 V (decivolts divided by 10 twice).
+  - **Small fixes:** Today/week/month refresh after midnight; Fuel Report fill-up odometer fallback includes the last fill-up; trend chart uses only valid segments; "1 fill-up" wording.
+
 ## v4.4.0 — 2026-12-22 (versionCode 55)
 
 - **Cloud sync now saves every recorded field.** Fill-up notes were never

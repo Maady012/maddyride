@@ -54,7 +54,6 @@ import dev.tvsopen.ui.rememberNowTick
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.max
 
 private enum class AnalyticsTab(val label: String) {
     MILEAGE("Mileage"),
@@ -88,9 +87,12 @@ fun AnalyticsScreen() {
 
     val refills by dao.observeAllRefills().collectAsState(initial = emptyList())
     val unconfirmed by dao.observeUnconfirmedRefills().collectAsState(initial = emptyList())
-    val todayEpoch = remember { LocalDate.now().toEpochDay() }
-    val weekStartEpoch = remember { todayEpoch - 6L }
-    val monthStartMs = remember {
+    // Recompute day/week/month windows when the clock crosses a minute so
+    // "Today", "This week" and "Month" stay right if the screen stays open.
+    val minuteBucket = nowMs / 60_000L
+    val todayEpoch = remember(minuteBucket) { LocalDate.now().toEpochDay() }
+    val weekStartEpoch = remember(todayEpoch) { todayEpoch - 6L }
+    val monthStartMs = remember(minuteBucket) {
         LocalDate.now().withDayOfMonth(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
     val weekRides by dao.observeRidesSince(weekStartEpoch).collectAsState(initial = emptyList())
@@ -146,13 +148,15 @@ fun AnalyticsScreen() {
     val exactMileage = remember(segments) { AnalyticsCalculator.hasExactMileage(segments) }
     val clusterMileage = telemetry.avgEconomyKmpl?.toFloat()
     // Fill-up mileage is the real measure; the cluster's 0x19 economy is the
-    // fallback while there are not yet two fills to compare.
+    // fallback while there are not yet two fills to compare. With neither,
+    // there is no mileage yet and range is shown as "—", never a made-up
+    // default km/L.
     val displayMileage = avgMileage ?: clusterMileage
-    val effMileage = displayMileage ?: 45.0f
     val mileageSource = when {
         avgMileage != null && exactMileage -> "km/L • fills, exact"
         avgMileage != null -> "km/L • fills, est."
         clusterMileage != null -> "km/L • cluster"
+        refills.size == 1 -> "1 fill-up"
         else -> "${refills.size} fill-ups"
     }
     val fuelBarsRaw = telemetry.fuelBars
@@ -160,10 +164,13 @@ fun AnalyticsScreen() {
     val fuelBars = if (hasFuel) fuelBarsRaw!! else 0
     val fuelPct = (fuelBars / Telemetry.FUEL_BAR_MAX.toFloat()) * 100f
     val tankLiters = AnalyticsCalculator.currentTankLiters(fuelPct)
-    val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
-    val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
+    val estRange = displayMileage?.let { AnalyticsCalculator.estRangeKm(fuelPct, it).toInt() }
+    val projRefill = displayMileage?.let { AnalyticsCalculator.projectedRefillKm(fuelPct, it).toInt() }
+    val rememberedOdo = remember(allRides, refills, telemetry.odometerKm) {
+        dev.tvsopen.prefs.RidePrefs.load(ctx).lastOdometerKm
+    }
     val odoKm = telemetry.odometerKm?.toFloat()
-        ?: dev.tvsopen.prefs.RidePrefs.load(ctx).lastOdometerKm.takeIf { it > 0f }
+        ?: rememberedOdo.takeIf { it > 0f }
         ?: allRides.firstOrNull()?.endOdometerKm
         ?: chronoRefills.lastOrNull()?.odometerKm
         ?: 0f
@@ -171,8 +178,8 @@ fun AnalyticsScreen() {
 
     val monthRefills = refills.filter { it.timestamp >= monthStartMs }
     val monthCost = monthRefills.sumOf { it.costInr.toDouble() }.toFloat()
-    val monthKm = max(1f, allRides.filter { it.startTimeMs >= monthStartMs }.sumOf { it.distanceKm.toDouble() }.toFloat())
-    val costPerKm = monthCost / monthKm
+    val monthKm = allRides.filter { it.startTimeMs >= monthStartMs }.sumOf { it.distanceKm.toDouble() }.toFloat()
+    val costPerKm: Float? = if (monthKm > 0f && monthCost > 0f) monthCost / monthKm else null
 
     val latestRide = allRides.firstOrNull()
     val ecoScore = latestRide?.ecoScore
@@ -190,7 +197,7 @@ fun AnalyticsScreen() {
     val servicePred = remember(odoKm, avgDaily30d) { AnalyticsCalculator.predictService(odoKm, avgDaily30d) }
     val weeklyKm = weekRides.sumOf { it.distanceKm.toDouble() }.toFloat()
     val weeklySec = weekRides.sumOf { it.durationSec }
-    val co2Saved = AnalyticsCalculator.co2SavedKg(weeklyKm, effMileage)
+    val co2Saved = displayMileage?.let { AnalyticsCalculator.co2SavedKg(weeklyKm, it) } ?: 0f
     val tips = remember(segments, allRides, telemetry.avgEconomyKmpl) {
         AnalyticsCalculator.mileageSuggestions(segments, allRides, telemetry.avgEconomyKmpl)
     }
@@ -383,7 +390,7 @@ fun AnalyticsScreen() {
                     serviceDays = servicePred.estimatedDays,
                     serviceTier = servicePred.tierLabel,
                     odoKm = odoKm,
-                    batteryV = telemetry.batteryVoltage?.let { it / 10f },
+                    batteryV = telemetry.batteryVoltage?.toFloat(),
                     rpm = telemetry.engineRpm,
                     fuelBars = telemetry.fuelBars,
                     onRideClick = { selectedRideId = it },
