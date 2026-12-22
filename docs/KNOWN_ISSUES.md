@@ -1,5 +1,28 @@
 # Known issues awaiting hardware or an owner decision
 
+## Known issues in v4.2.0 (fixed in v4.2.1)
+
+Found in the on-device log of the first v4.2.0 morning (2026-12-22).
+
+- **The "associate vehicle" system prompt reappears on every app launch
+  after being rejected** (`ui/app/CompanionAssociation.kt`). Android
+  reports a declined dialog as `onFailure("user_rejected")`, which cleared
+  the `companionAsked` mark, so the next launch asked again. The passive
+  BLE wait kept working throughout (both morning connects came from it).
+  Tapping Allow in More → Connection re-asks deliberately.
+- **The connection handshake is sent twice per connect**
+  (`transport/RideService.kt`). Both the BLE notification-subscribed
+  callback and `onConnected` start `sendHandshakeSequence`, so the rider
+  name, mobile-data keepalive, location/climate frames and the weather
+  fetch go out twice. The cluster tolerates it.
+- **The passive-wait watchdog refreshes every 3 minutes**
+  (`transport/LinkController.kt`, `PASSIVE_WATCHDOG_MS`). While the phone
+  is awake it closes and re-registers `connectGatt(autoConnect = true)`
+  every 3 minutes; in deep sleep the timer stretched to 6–20 minutes.
+  Harmless in the 2026-12-22 log (74 refreshes overnight, both connects
+  caught the scooter), but needless churn with a small chance of closing
+  a connect that is just starting.
+
 Found by reading the code on 2026-12-14. **None has been reproduced.** Each one
 changes what the cluster receives or shows, or how the phone acts on a cluster
 button, so none should be changed without a live cluster or the owner's say-so.

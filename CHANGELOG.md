@@ -4,6 +4,51 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.2.0 — 2026-12-22 (versionCode 52)
+
+- **Screen-off auto-connect.** With Auto-connect on, the app waits with a
+  passive BLE connect (`connectGatt(autoConnect = true)`), so the phone
+  connects when the scooter is switched on hours later without the screen
+  ever being on. Boot, sticky restart and app launch all start passively.
+  After a drop it tries two quick active reconnects, then waits passively.
+  Verified on a Jupiter 125 SmartXonnect on 2026-12-22: passive connects
+  at 09:24 and 09:35 with the app never opened.
+- **Companion Device re-association.** If Android has dropped the
+  companion association (or only the old "already asked" mark exists),
+  the app asks again. More → Connection shows **Background connection:
+  Allowed / Not allowed** with an **Allow** button.
+- **Telemetry matches what the Jupiter 125 actually sends.** Removed
+  never-received tiles (engine temperature, throttle, 0–60, Trip F,
+  distance-to-empty, instant economy, service due, side stand) from
+  Overview, Analytics and Ride Detail, and surfaced the real fields
+  (current speed, top speed, RPM, average economy, battery voltage,
+  ECO/Power mode, check-engine status, firmware). Fuel percentage now
+  uses the six-bar gauge (`Telemetry.FUEL_BAR_MAX`), not eight.
+- **Ride tracking:** ghost micro-rides (under 0.2 km or 30 s moving) are
+  discarded, the GPS sampler resets per ride, fixes worse than 25 m
+  accuracy are ignored, odometer jumps are clamped, and the cloud merge
+  no longer restores ghost rides. Per-ride and all-time Analytics
+  dashboards with maps and CSV export.
+- **Reconnect fixes** from earlier reviews: negative-attempt delay clamp,
+  low engine-temperature readings ignored, fuel low-nibble decoding,
+  handshake sequence, and BLE writes retried while the stack reports busy.
+
+### Known issues in v4.2.0 (fixed in v4.2.1)
+
+- **The "associate vehicle" system prompt reappears on every app launch
+  after being rejected.** Android reports a declined dialog as
+  `onFailure("user_rejected")`, which cleared the "already asked" mark,
+  so the next launch asked again. The passive BLE wait is unaffected.
+- **The connection handshake is sent twice per connect.** Both the BLE
+  notification-subscribed callback and `onConnected` start the handshake,
+  so rider name, mobile-data keepalive and location/climate frames (and
+  the weather fetch) go out twice. The cluster tolerates it.
+- **The passive-wait watchdog refreshes every 3 minutes.** While the
+  phone is awake it closes and re-registers the passive connect every
+  3 minutes (in deep sleep the timer stretched to 6–20 minutes). Harmless
+  in the 2026-12-22 log — 74 refreshes overnight and both morning
+  connects still caught the scooter — but needless churn.
+
 ## v4.1.0 — 2026-12-15 (versionCode 51)
 
 - **Ntorq 150 TFT** is now a supported model: its cluster scrambles
