@@ -448,18 +448,128 @@ class AnalyticsDatabase(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext,
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE refills (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp INTEGER, odometerKm REAL, liters REAL, costInr REAL, pricePerLiter REAL, preFillBars INTEGER, postFillBars INTEGER, preFillPct REAL, postFillPct REAL, isFullTank INTEGER, isAutoDetected INTEGER, isConfirmed INTEGER, notes TEXT)""")
-        db.execSQL("""CREATE TABLE ride_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, dateEpochDay INTEGER, startTimeMs INTEGER, endTimeMs INTEGER, durationSec INTEGER, movingSec INTEGER, idleSec INTEGER, isgActiveSec INTEGER, distanceKm REAL, startOdometerKm REAL, endOdometerKm REAL, topSpeedKmh INTEGER, avgSpeedKmh REAL, ecoPct REAL, cruisePct REAL, powerPct REAL, harshBrakeCount INTEGER, smoothAccelPct REAL, ecoScore INTEGER, estimatedFuelLiters REAL, estimatedCostInr REAL, startBatteryV REAL, endBatteryV REAL, peakEngineTempStatus TEXT, startFuelBars INTEGER, endFuelBars INTEGER, peakEngineTempC INTEGER, maxEngineRpm INTEGER, avgThrottlePct REAL, timeTo60Sec REAL, tripFMeters INTEGER, clusterAvgKmpl INTEGER, clusterDteKm INTEGER, serviceDue INTEGER DEFAULT 0, milOn INTEGER DEFAULT 0, milBlinkCode INTEGER, sideStandTriggered INTEGER DEFAULT 0)""")
-        db.execSQL("""CREATE TABLE ride_waypoints (id INTEGER PRIMARY KEY AUTOINCREMENT, rideId INTEGER NOT NULL, timestampMs INTEGER, latitude REAL, longitude REAL, speedKmh REAL, isHarshBrake INTEGER, isIsgStopped INTEGER, FOREIGN KEY(rideId) REFERENCES ride_sessions(id) ON DELETE CASCADE)""")
-        db.execSQL("""CREATE INDEX idx_waypoints_rideId ON ride_waypoints(rideId)""")
+        ensureSchema(db)
     }
 
+    /**
+     * Additive migrations only.
+     *
+     * The previous implementation dropped every table and recreated it, which
+     * erased all rides, fill-ups and waypoints on any schema bump. Instead we
+     * create what is missing and add missing columns in place, so rider data
+     * always survives an app update.
+     */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS ride_waypoints")
-        db.execSQL("DROP TABLE IF EXISTS ride_sessions")
-        db.execSQL("DROP TABLE IF EXISTS refills")
-        onCreate(db)
+        ensureSchema(db)
     }
+
+    private fun ensureSchema(db: SQLiteDatabase) {
+        ensureTable(db, "refills", refillColumns)
+        ensureTable(db, "ride_sessions", rideColumns)
+        ensureTable(
+            db,
+            "ride_waypoints",
+            waypointColumns,
+            extra = "FOREIGN KEY(rideId) REFERENCES ride_sessions(id) ON DELETE CASCADE",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_waypoints_rideId ON ride_waypoints(rideId)")
+    }
+
+    private fun ensureTable(
+        db: SQLiteDatabase,
+        name: String,
+        columns: List<Pair<String, String>>,
+        extra: String? = null,
+    ) {
+        val existing = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info($name)", null).use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            while (c.moveToNext()) existing.add(c.getString(nameIdx))
+        }
+        if (existing.isEmpty()) {
+            val defs = columns.joinToString(", ") { (col, type) -> "$col $type" }
+            val tail = if (extra != null) ", $extra" else ""
+            db.execSQL("CREATE TABLE $name ($defs$tail)")
+            return
+        }
+        for ((col, type) in columns) {
+            if (col in existing) continue
+            // SQLite cannot ALTER-ADD a PRIMARY KEY or a NOT NULL column
+            // without a default; existing rows keep their values.
+            val decl = type
+                .replace(" PRIMARY KEY AUTOINCREMENT", "")
+                .replace(" NOT NULL", "")
+            db.execSQL("ALTER TABLE $name ADD COLUMN $col $decl")
+        }
+    }
+
+    private val refillColumns: List<Pair<String, String>> = listOf(
+        "id" to "INTEGER PRIMARY KEY AUTOINCREMENT",
+        "timestamp" to "INTEGER",
+        "odometerKm" to "REAL",
+        "liters" to "REAL",
+        "costInr" to "REAL",
+        "pricePerLiter" to "REAL",
+        "preFillBars" to "INTEGER",
+        "postFillBars" to "INTEGER",
+        "preFillPct" to "REAL",
+        "postFillPct" to "REAL",
+        "isFullTank" to "INTEGER",
+        "isAutoDetected" to "INTEGER DEFAULT 0",
+        "isConfirmed" to "INTEGER DEFAULT 0",
+        "notes" to "TEXT",
+    )
+
+    private val rideColumns: List<Pair<String, String>> = listOf(
+        "id" to "INTEGER PRIMARY KEY AUTOINCREMENT",
+        "dateEpochDay" to "INTEGER",
+        "startTimeMs" to "INTEGER",
+        "endTimeMs" to "INTEGER",
+        "durationSec" to "INTEGER",
+        "movingSec" to "INTEGER",
+        "idleSec" to "INTEGER",
+        "isgActiveSec" to "INTEGER",
+        "distanceKm" to "REAL",
+        "startOdometerKm" to "REAL",
+        "endOdometerKm" to "REAL",
+        "topSpeedKmh" to "INTEGER",
+        "avgSpeedKmh" to "REAL",
+        "ecoPct" to "REAL",
+        "cruisePct" to "REAL",
+        "powerPct" to "REAL",
+        "harshBrakeCount" to "INTEGER",
+        "smoothAccelPct" to "REAL",
+        "ecoScore" to "INTEGER",
+        "estimatedFuelLiters" to "REAL",
+        "estimatedCostInr" to "REAL",
+        "startBatteryV" to "REAL",
+        "endBatteryV" to "REAL",
+        "peakEngineTempStatus" to "TEXT",
+        "startFuelBars" to "INTEGER",
+        "endFuelBars" to "INTEGER",
+        "peakEngineTempC" to "INTEGER",
+        "maxEngineRpm" to "INTEGER",
+        "avgThrottlePct" to "REAL",
+        "timeTo60Sec" to "REAL",
+        "tripFMeters" to "INTEGER",
+        "clusterAvgKmpl" to "INTEGER",
+        "clusterDteKm" to "INTEGER",
+        "serviceDue" to "INTEGER DEFAULT 0",
+        "milOn" to "INTEGER DEFAULT 0",
+        "milBlinkCode" to "INTEGER",
+        "sideStandTriggered" to "INTEGER DEFAULT 0",
+    )
+
+    private val waypointColumns: List<Pair<String, String>> = listOf(
+        "id" to "INTEGER PRIMARY KEY AUTOINCREMENT",
+        "rideId" to "INTEGER NOT NULL",
+        "timestampMs" to "INTEGER",
+        "latitude" to "REAL",
+        "longitude" to "REAL",
+        "speedKmh" to "REAL",
+        "isHarshBrake" to "INTEGER",
+        "isIsgStopped" to "INTEGER",
+    )
 
     private val daoInstance by lazy { AnalyticsDao(this) }
     fun dao(): AnalyticsDao = daoInstance
