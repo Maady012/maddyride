@@ -4,6 +4,37 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.4.0 — 2026-12-22 (versionCode 55)
+
+- **Cloud sync now saves every recorded field.** Fill-up notes were never
+  written to the cloud backup, and nine ride fields the tracker records
+  (start/end battery voltage, start/end fuel bars, cluster average km/L,
+  cluster distance-to-empty, MIL, side-stand trigger, service-due) were
+  dropped by the codec. All of them now round-trip through Supabase; older
+  backups still decode and merge unchanged.
+- **Exact mileage from full-tank-to-full-tank fills.** When two consecutive
+  fills are both marked Full Tank, the litres pumped at the second fill are
+  exactly what was burned over that distance, so km/L is computed from pump
+  litres with no gauge guesswork. Partial fills still use the six-bar
+  estimate. Segments under 30 km or 0.8 L are ignored as noise, the headline
+  mileage prefers exact segments, and every segment is tagged **exact** or
+  **estimated**.
+- **Mileage suggestions.** The Fuel report and the Rides tab now list short
+  tips built from your own data: how to get an exact number when you have
+  none, best-vs-worst fill spread, cluster economy vs real fill-up mileage,
+  time in the Power zone (>65 km/h), harsh braking rate, smooth-acceleration
+  share, idle time vs IntelliGo use, and short-trip effect. If riding looks
+  efficient it says so.
+- **Analytics screen rebuilt from scratch.** A glance strip (mileage, est.
+  range, odometer) stays on top above three tabs:
+  **Mileage** (real km/L with Exact/Estimated badge, last/best/worst segment,
+  efficiency trend, how-to card), **Fuel** (tank level, range, recent
+  fill-ups with edit, full report button), and **Rides & Tips** (recent rides,
+  all-time dashboard, riding style, suggestions, next service). A **Fill-Up**
+  button is always visible in the header; the cloud pill opens History &
+  Backup. Everything from the old screen is kept — auto-refill confirmation,
+  JSON export/import, CSV export, ride detail, driving tips, telematics log.
+
 ## v4.3.0 — 2026-12-22 (versionCode 54)
 
 - **Dashboard remembers the last scooter data while offline.** The last
