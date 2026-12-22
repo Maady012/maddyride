@@ -3,59 +3,75 @@ package dev.tvsopen.analytics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import dev.tvsopen.session.Session
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.formatLastUpdated
 import dev.tvsopen.transport.ConnectionState
 import dev.tvsopen.ui.rememberNowTick
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
 import kotlin.math.max
 
-private val BgOled = Color(0xFF0D0F12)
-private val CardBg = Color(0xFF1A1D24)
-private val SubTileBg = Color(0xFF222630)
-private val CardBorder = Color(0xFF2A2F3A)
-private val PrimaryBlue = Color(0xFF0A66FF)
-private val EcoGreen = Color(0xFF22C55E)
-private val PowerOrange = Color(0xFFF59E0B)
-private val TextMuted = Color(0xFF9CA3AF)
+private enum class AnalyticsTab(val label: String) {
+    MILEAGE("Mileage"),
+    FUEL("Fuel"),
+    RIDES("Rides & Tips"),
+}
 
+/**
+ * Analytics hub. A glance strip (mileage / range / odometer) stays visible
+ * above three tabs so each screen answers one question:
+ *
+ *  - Mileage: how many km/L the scooter returns, and how exact that number is.
+ *  - Fuel: tank level, range and recent fill-ups; tap through to the full
+ *    Fuel & Performance report for editing fill-ups.
+ *  - Rides & Tips: ride history, riding style, data-based mileage suggestions
+ *    and the next service.
+ */
 @Composable
 fun AnalyticsScreen() {
     val ctx = LocalContext.current
@@ -82,7 +98,10 @@ fun AnalyticsScreen() {
     val avgDaily30d by dao.observeAvgDailyKm30d(todayEpoch - 30L).collectAsState(initial = 20f)
 
     val cloudState by CloudSyncManager.stateFlow.collectAsState()
-    var syncStatus by remember(cloudState.status) { mutableStateOf(if (cloudState.isSignedIn) cloudState.status else AnalyticsBackupManager.getSyncStatus(ctx)) }
+    var syncNote by remember { mutableStateOf<String?>(null) }
+    val syncText = syncNote ?: if (cloudState.isSignedIn) cloudState.status else AnalyticsBackupManager.getSyncStatus(ctx)
+
+    var tab by remember { mutableStateOf(AnalyticsTab.MILEAGE) }
     var showLogSheet by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showFuelReport by remember { mutableStateOf(false) }
@@ -112,23 +131,30 @@ fun AnalyticsScreen() {
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
-            if (AnalyticsBackupManager.exportToUri(ctx, uri, dao)) syncStatus = "Cloud Synced"
+            if (AnalyticsBackupManager.exportToUri(ctx, uri, dao)) syncNote = "Cloud Synced"
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            if (AnalyticsBackupManager.importFromUri(ctx, uri, dao) > 0) syncStatus = "Cloud Synced"
+            if (AnalyticsBackupManager.importFromUri(ctx, uri, dao) > 0) syncNote = "Cloud Synced"
         }
     }
 
     val chronoRefills = remember(refills) { refills.sortedBy { it.timestamp } }
     val segments = remember(chronoRefills) { AnalyticsCalculator.computeSegments(chronoRefills) }
     val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) }
+    val exactMileage = remember(segments) { AnalyticsCalculator.hasExactMileage(segments) }
     val clusterMileage = telemetry.avgEconomyKmpl?.toFloat()
     // Fill-up mileage is the real measure; the cluster's 0x19 economy is the
     // fallback while there are not yet two fills to compare.
     val displayMileage = avgMileage ?: clusterMileage
     val effMileage = displayMileage ?: 45.0f
+    val mileageSource = when {
+        avgMileage != null && exactMileage -> "km/L • fills, exact"
+        avgMileage != null -> "km/L • fills, est."
+        clusterMileage != null -> "km/L • cluster"
+        else -> "${refills.size} fill-ups"
+    }
     val fuelBarsRaw = telemetry.fuelBars
     val hasFuel = fuelBarsRaw?.let { it in 0..Telemetry.FUEL_BAR_MAX } == true
     val fuelBars = if (hasFuel) fuelBarsRaw!! else 0
@@ -157,7 +183,7 @@ fun AnalyticsScreen() {
     val powerZone = latestRide?.powerPct ?: 0f
     val idlePct = latestRide?.let {
         if (it.durationSec > 0) (it.idleSec * 100f / it.durationSec) else 0f
-    }
+    } ?: 0f
     val harshBrakes = latestRide?.harshBrakeCount
     val smoothAccel = latestRide?.smoothAccelPct
 
@@ -165,38 +191,74 @@ fun AnalyticsScreen() {
     val weeklyKm = weekRides.sumOf { it.distanceKm.toDouble() }.toFloat()
     val weeklySec = weekRides.sumOf { it.durationSec }
     val co2Saved = AnalyticsCalculator.co2SavedKg(weeklyKm, effMileage)
+    val tips = remember(segments, allRides, telemetry.avgEconomyKmpl) {
+        AnalyticsCalculator.mileageSuggestions(segments, allRides, telemetry.avgEconomyKmpl)
+    }
+    val scroll = remember(tab) { ScrollState(0) }
+    val routeThumbnail: @Composable (Long) -> Unit = { rideId ->
+        val wps by dao.observeWaypointsForRide(rideId).collectAsState(initial = emptyList())
+        MiniRouteThumbnail(wps)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BgOled)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp)
+            .padding(top = 14.dp)
     ) {
-        // Header + BLE & Cloud Sync Pill
+        // Title + primary action
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Analytics", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (live) EcoGreen else PowerOrange))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when {
-                            live -> "Jupiter 125 • Connected"
-                            lastKnownAt > 0L -> "Jupiter 125 • Offline • last known ${formatLastUpdated(lastKnownAt, nowMs)}"
-                            else -> "Jupiter 125 • Offline"
-                        },
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                    )
+            Text("Analytics", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = PrimaryBlue,
+                modifier = Modifier.clickable {
+                    confirmTarget = null
+                    showLogSheet = true
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text("Fill-Up", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        // Connection status + cloud sync pill (taps into history & backup)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (live) EcoGreen else PowerOrange))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when {
+                        live -> "Jupiter 125 • Connected"
+                        lastKnownAt > 0L -> "Jupiter 125 • Offline • last known ${formatLastUpdated(lastKnownAt, nowMs)}"
+                        else -> "Jupiter 125 • Offline"
+                    },
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = PrimaryBlue.copy(alpha = 0.14f),
@@ -209,89 +271,45 @@ fun AnalyticsScreen() {
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(Icons.Filled.CloudDone, null, tint = PrimaryBlue, modifier = Modifier.size(14.dp))
-                    Text(syncStatus, color = PrimaryBlue, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(
+                        syncText,
+                        color = PrimaryBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(88.dp),
+                    )
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
 
-        // Hero 3-Stat Glance Strip
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("MILEAGE", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        displayMileage?.let { "${String.format(Locale.US, "%.1f", it)}" } ?: "—",
-                        color = if (displayMileage != null) EcoGreen else Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        when {
-                            avgMileage != null -> "km/L • fills"
-                            clusterMileage != null -> "km/L • cluster"
-                            else -> "${refills.size} refills"
-                        },
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                    )
-                }
-                Box(Modifier.width(1.dp).height(42.dp).background(CardBorder))
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("EST. RANGE", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (hasFuel) "~$estRange" else "—",
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        when {
-                            hasFuel && !live -> "km • ${fuelPct.toInt()}% • last known"
-                            hasFuel -> "km • ${fuelPct.toInt()}%"
-                            lastKnownAt > 0L -> "no fuel reading"
-                            else -> "Offline"
-                        },
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                    )
-                }
-                Box(Modifier.width(1.dp).height(42.dp).background(CardBorder))
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("ODOMETER", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (odoKm > 0f) "${odoKm.toInt()}" else "—",
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text("km total", color = TextMuted, fontSize = 11.sp)
-                }
-            }
-        }
+        GlanceStrip(
+            displayMileage = displayMileage,
+            mileageSource = mileageSource,
+            hasFuel = hasFuel,
+            estRange = estRange,
+            fuelPct = fuelPct,
+            live = live,
+            lastKnownAt = lastKnownAt,
+            odoKm = odoKm,
+        )
+        Spacer(Modifier.height(12.dp))
 
-        // All-Time Collective Dashboard (totals, weekday heatmap, records)
-        AllTimeDashboardCard(allRides)
+        AnalyticsTabBar(selected = tab, onSelect = { tab = it })
+        Spacer(Modifier.height(10.dp))
 
-        // Auto-Refill Confirmation Banner
         if (unconfirmed.isNotEmpty()) {
             val u = unconfirmed.first()
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = PowerOrange.copy(alpha = 0.14f),
                 border = BorderStroke(1.dp, PowerOrange),
-                modifier = Modifier.fillMaxWidth().clickable { confirmTarget = u; showLogSheet = true },
+                modifier = Modifier.fillMaxWidth().clickable {
+                    confirmTarget = u
+                    showLogSheet = true
+                },
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -309,263 +327,74 @@ fun AnalyticsScreen() {
                     Icon(Icons.Filled.ChevronRight, null, tint = PowerOrange, modifier = Modifier.size(18.dp))
                 }
             }
+            Spacer(Modifier.height(10.dp))
         }
 
-        // Fuel & Tank Card — tap anywhere for the detailed fuel report.
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth().clickable { showFuelReport = true },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scroll)
+                .padding(bottom = 28.dp)
         ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.LocalGasStation, null, tint = EcoGreen, modifier = Modifier.size(18.dp))
-                        Column {
-                            Text("Fuel & Tank", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text("${refills.size} fill-ups • tap for full report", color = TextMuted, fontSize = 11.sp)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(onClick = { showHistoryDialog = true }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Filled.History, contentDescription = "History & Backup", tint = TextMuted, modifier = Modifier.size(19.dp))
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = PrimaryBlue,
-                            modifier = Modifier.clickable { confirmTarget = null; showLogSheet = true },
-                        ) {
-                            Text(
-                                "+ Log Fill-Up",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
-                    }
-                }
-
-                Column(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            if (hasFuel) {
-                                "Tank: ${String.format(Locale.US, "%.1f", tankLiters)} / ${String.format(Locale.US, "%.1f", AnalyticsCalculator.TANK_LITERS)} L" +
-                                    if (!live) " (last known)" else ""
-                            } else {
-                                "Tank: — / ${String.format(Locale.US, "%.1f", AnalyticsCalculator.TANK_LITERS)} L"
-                            },
-                            color = Color.White,
-                            fontSize = 12.sp,
-                        )
-                        Text(if (hasFuel) "${fuelPct.toInt()}%" else "—", color = EcoGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(SubTileBg)) {
-                        if (hasFuel) {
-                            Box(
-                                Modifier.fillMaxWidth((fuelPct / 100f).coerceIn(0.02f, 1f)).fillMaxHeight()
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Brush.horizontalGradient(listOf(PrimaryBlue, EcoGreen)))
-                            )
-                        }
-                    }
-                }
-
-                if (segments.any { it.segmentMileageKmL != null }) {
-                    FuelSplineChart(segments.takeLast(6))
-                }
-
-                val lastR = refills.firstOrNull()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "Last: " + (lastR?.let { "${String.format(Locale.US, "%.1f", it.liters)}L • ₹${it.costInr.toInt()}" } ?: "—"),
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                    )
-                    Text(
-                        "Month: " + if (monthCost > 0f) "₹${monthCost.toInt()} (₹${String.format(Locale.US, "%.1f", costPerKm)}/km)" else "—",
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                    )
-                    Text(
-                        if (hasFuel) "Refill ~${projRefill}km" else "Refill —",
-                        color = TextMuted,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
-        }
-
-        // Recent Rides & Weekly Trend (front & center)
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Recent Rides", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        val h = weeklySec / 3600
-                        val m = (weeklySec % 3600) / 60
-                        Text(
-                            if (allRides.isNotEmpty()) {
-                                "Today ${String.format(Locale.US, "%.1f", todayKm)} km • Week ${weeklyKm.toInt()} km (${h}h ${m}m) • ${String.format(Locale.US, "%.1f", co2Saved)} kg CO₂"
-                            } else {
-                                "Today ${String.format(Locale.US, "%.1f", todayKm)} km • Auto-saves on key-off"
-                            },
-                            color = TextMuted,
-                            fontSize = 11.sp,
-                        )
-                    }
-                    WeeklyBarChart(weekRides, todayEpoch)
-                }
-            }
-        }
-
-        allRides.take(10).forEach { ride ->
-            val wps by dao.observeWaypointsForRide(ride.id).collectAsState(initial = emptyList())
-            val rideFmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = CardBg,
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth().clickable { selectedRideId = ride.id },
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MiniRouteThumbnail(wps)
-                    Column(Modifier.weight(1f)) {
-                        Text(rideFmt.format(Date(ride.startTimeMs)), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("${ride.durationSec / 60} min • ${ride.topSpeedKmh} / ${String.format(Locale.US, "%.1f", ride.avgSpeedKmh)} km/h", color = TextMuted, fontSize = 11.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = EcoGreen.copy(alpha = 0.16f)) {
-                            Text("${ride.ecoScore} Eco", color = EcoGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text("${String.format(Locale.US, "%.1f", ride.distanceKm)} km • ₹${ride.estimatedCostInr.toInt()}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-
-        // Riding Style & Eco Card (sleek, no 6-box grid)
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Riding Style", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            if (ecoScore != null) "Eco Score $ecoScore / 100" else "Eco Score —",
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            when {
-                                ecoScore == null -> "Ride once to unlock style profile"
-                                ecoScore >= 85 -> "Excellent Riding Profile"
-                                ecoScore >= 70 -> "Balanced Commuter"
-                                else -> "Spirited / Power Heavy"
-                            },
-                            color = TextMuted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    EcoArc(ecoScore ?: 0)
-                }
-
-                Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
-                    Box(Modifier.weight(max(1f, ecoZone)).fillMaxHeight().background(EcoGreen))
-                    Box(Modifier.weight(max(1f, cruiseZone)).fillMaxHeight().background(PrimaryBlue))
-                    Box(Modifier.weight(max(1f, powerZone)).fillMaxHeight().background(PowerOrange))
-                }
-
-                Text(
-                    if (latestRide != null) {
-                        "Top ${topSpeed ?: 0} km/h • Avg ${String.format(Locale.US, "%.1f", avgSpeed)} km/h • Idle ${String.format(Locale.US, "%.0f", idlePct ?: 0f)}% • Harsh ${harshBrakes ?: 0} • Smooth ${(smoothAccel ?: 0f).toInt()}%"
-                    } else {
-                        "Eco / Cruise / Power zones & braking stats appear after your first ride"
-                    },
-                    color = TextMuted,
-                    fontSize = 11.sp,
+            when (tab) {
+                AnalyticsTab.MILEAGE -> MileageTab(
+                    segments = segments,
+                    avgMileage = avgMileage,
+                    exactMileage = exactMileage,
+                    clusterMileage = clusterMileage,
                 )
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Driving Tips",
-                        color = PrimaryBlue,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { showTipsDialog = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Telematics Log",
-                        color = PrimaryBlue,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { showTelematicsDialog = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-
-        // Vehicle Health & Next Service (compact 1-row footer)
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = CardBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Next Service", color = TextMuted, fontSize = 11.sp)
-                    Text(
-                        if (odoKm > 0f) "In ${servicePred.remainingKm} km (~${servicePred.estimatedDays}d)" else "Waiting for odometer",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                    )
-                    Text(if (odoKm > 0f) servicePred.tierLabel else "Connect scooter", color = if (odoKm > 0f) EcoGreen else TextMuted, fontSize = 11.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubMetricTile(Modifier.width(64.dp), "Batt", telemetry.batteryVoltage?.let { "${String.format(Locale.US, "%.1f", it / 10f)}V" } ?: "—")
-                    SubMetricTile(Modifier.width(60.dp), "RPM", telemetry.engineRpm?.let { "$it" } ?: "—")
-                    SubMetricTile(Modifier.width(64.dp), "Fuel", telemetry.fuelBars?.let { "$it/${Telemetry.FUEL_BAR_MAX}" } ?: "—")
-                }
+                AnalyticsTab.FUEL -> FuelTab(
+                    refills = refills,
+                    hasFuel = hasFuel,
+                    fuelPct = fuelPct,
+                    tankLiters = tankLiters,
+                    estRange = estRange,
+                    projRefill = projRefill,
+                    live = live,
+                    monthCost = monthCost,
+                    costPerKm = costPerKm,
+                    lastKnownAt = lastKnownAt,
+                    onOpenReport = { showFuelReport = true },
+                    onEditRefill = { r ->
+                        confirmTarget = r
+                        showLogSheet = true
+                    },
+                )
+                AnalyticsTab.RIDES -> RidesTipsTab(
+                    allRides = allRides,
+                    weekRides = weekRides,
+                    todayEpoch = todayEpoch,
+                    todayKm = todayKm,
+                    weeklyKm = weeklyKm,
+                    weeklySec = weeklySec,
+                    co2Saved = co2Saved,
+                    tips = tips,
+                    ecoScore = ecoScore,
+                    topSpeed = topSpeed,
+                    avgSpeed = avgSpeed,
+                    ecoZone = ecoZone,
+                    cruiseZone = cruiseZone,
+                    powerZone = powerZone,
+                    idlePct = idlePct,
+                    harshBrakes = harshBrakes,
+                    smoothAccel = smoothAccel,
+                    serviceRemainingKm = servicePred.remainingKm,
+                    serviceDays = servicePred.estimatedDays,
+                    serviceTier = servicePred.tierLabel,
+                    odoKm = odoKm,
+                    batteryV = telemetry.batteryVoltage,
+                    rpm = telemetry.engineRpm,
+                    fuelBars = telemetry.fuelBars,
+                    onRideClick = { selectedRideId = it },
+                    onTipsClick = { showTipsDialog = true },
+                    onTelematicsClick = { showTelematicsDialog = true },
+                    thumbnail = routeThumbnail,
+                )
             }
         }
     }
+
     if (showLogSheet) {
         LogFillUpSheet(
             existing = confirmTarget,
@@ -616,201 +445,47 @@ fun AnalyticsScreen() {
         AlertDialog(
             onDismissRequest = { showTelematicsDialog = false },
             title = { Text("Telematics Log") },
-            text = { Text("Recorded ${allRides.size} ride sessions. Latest Eco Score: $ecoScore/100, Harsh Brakes: $harshBrakes.") },
+            text = {
+                Text(
+                    "Recorded ${allRides.size} ride sessions. Latest Eco Score: ${ecoScore ?: "—"}/100, " +
+                        "Harsh Brakes: ${harshBrakes ?: "—"}."
+                )
+            },
             confirmButton = { TextButton(onClick = { showTelematicsDialog = false }) { Text("OK") } }
         )
     }
 }
 
 @Composable
-private fun KpiTile(modifier: Modifier, label: String, value: String, sub: String?, subColor: Color) {
-    Surface(shape = RoundedCornerShape(12.dp), color = CardBg, border = BorderStroke(1.dp, CardBorder), modifier = modifier) {
-        Column(Modifier.padding(10.dp)) {
-            Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) {
-                Text(sub, color = subColor, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubMetricTile(modifier: Modifier, label: String, value: String) {
-    Surface(shape = RoundedCornerShape(10.dp), color = SubTileBg, modifier = modifier) {
-        Column(Modifier.padding(10.dp)) {
-            Text(label, color = TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(value, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun EcoArc(score: Int) {
-    Canvas(Modifier.size(56.dp)) {
-        drawArc(color = SubTileBg, startAngle = 135f, sweepAngle = 270f, useCenter = false, style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
-        drawArc(color = EcoGreen, startAngle = 135f, sweepAngle = (score.coerceIn(0, 100) / 100f) * 270f, useCenter = false, style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
-    }
-}
-
-@Composable
-private fun FuelSplineChart(segments: List<RefillSegmentResult>) {
-    val pts = segments.mapNotNull { it.segmentMileageKmL }
-    if (pts.isEmpty()) {
-        Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
-            Text("Log 2+ refills to plot efficiency trend", color = TextMuted, fontSize = 12.sp)
-        }
-        return
-    }
-    Canvas(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 8.dp, vertical = 6.dp)) {
-        val minV = (pts.minOrNull() ?: 30f) - 2f
-        val maxV = (pts.maxOrNull() ?: 60f) + 2f
-        val span = max(1f, maxV - minV)
-        val stepX = if (pts.size > 1) size.width / (pts.size - 1) else size.width
-        val path = Path()
-        val coords = pts.mapIndexed { i, v ->
-            val x = if (pts.size > 1) i * stepX else size.width / 2f
-            val y = size.height - ((v - minV) / span) * size.height
-            Offset(x, y)
-        }
-        coords.forEachIndexed { i, p ->
-            if (i == 0) path.moveTo(p.x, p.y) else {
-                val prev = coords[i - 1]
-                val cx = (prev.x + p.x) / 2f
-                path.cubicTo(cx, prev.y, cx, p.y, p.x, p.y)
-            }
-        }
-        drawPath(path, color = EcoGreen, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-        coords.forEachIndexed { i, p ->
-            val confirmed = segments.filter { it.segmentMileageKmL != null }.getOrNull(i)?.refill?.isConfirmed ?: true
-            if (confirmed) {
-                drawCircle(EcoGreen, radius = 4.5.dp.toPx(), center = p)
-            } else {
-                drawCircle(CardBg, radius = 4.5.dp.toPx(), center = p)
-                drawCircle(EcoGreen, radius = 4.5.dp.toPx(), center = p, style = Stroke(2.dp.toPx()))
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeeklyBarChart(rides: List<RideSessionEntity>, todayEpoch: Long) {
-    val days = (0..6).map { todayEpoch - (6 - it) }
-    val totals = days.map { d -> rides.filter { it.dateEpochDay == d }.sumOf { it.distanceKm.toDouble() }.toFloat() }
-    val maxKm = max(10f, totals.maxOrNull() ?: 10f)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-        totals.forEachIndexed { idx, km ->
-            val frac = (km / maxKm).coerceIn(0.12f, 1f)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.width(12.dp).height((36 * frac).dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (km > 20f) EcoGreen else PrimaryBlue)
+private fun AnalyticsTabBar(selected: AnalyticsTab, onSelect: (AnalyticsTab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SubTileBg)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AnalyticsTab.values().forEach { t ->
+            val active = t == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) PrimaryBlue else Color.Transparent)
+                    .clickable { onSelect(t) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    t.label,
+                    color = if (active) Color.White else TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
-}
-
-@Composable
-private fun HistoryAndBackupDialog(
-    refills: List<RefillEntity>,
-    onExport: () -> Unit,
-    onExportCsv: () -> Unit,
-    onImport: () -> Unit,
-    onEdit: (RefillEntity) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val fmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().padding(12.dp), shape = RoundedCornerShape(20.dp), color = CardBg) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Full Analytics History", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    TextButton(onClick = onDismiss) { Text("Close") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onExport, colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue), modifier = Modifier.weight(1f)) {
-                        Text("Export JSON", color = Color.White)
-                    }
-                    OutlinedButton(onClick = onImport, border = BorderStroke(1.dp, CardBorder), modifier = Modifier.weight(1f)) {
-                        Text("Import JSON", color = Color.White)
-                    }
-                }
-                Button(
-                    onClick = onExportCsv,
-                    colors = ButtonDefaults.buttonColors(containerColor = EcoGreen),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Export Monthly & Daily CSV (Excel)", color = Color.Black, fontWeight = FontWeight.SemiBold)
-                }
-                Text("Tap the pencil on a fill-up to edit it", color = TextMuted, fontSize = 11.sp)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(refills, key = { it.id }) { r ->
-                        Surface(shape = RoundedCornerShape(12.dp), color = SubTileBg, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${fmt.format(Date(r.timestamp))} • ${if (r.isFullTank) "Full Tank" else "Partial (+${r.postFillBars - r.preFillBars} bars)"}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("${String.format(Locale.US, "%.2f", r.liters)} L • ₹${r.costInr.toInt()} @ ${r.odometerKm.toInt()} km", color = TextMuted, fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { onEdit(r) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit fill-up", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun buildMonthlyDailyCsv(rides: List<RideSessionEntity>): String {
-    val sb = StringBuilder()
-    val monthFmt = java.text.SimpleDateFormat("yyyy-MM", Locale.US)
-    val dayFmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
-    sb.appendLine("MONTHLY SUMMARY")
-    sb.appendLine("Month,Rides,Total Distance (km),Moving (min),Idle (min),Avg Speed (km/h),Top Speed (km/h),Est Fuel (L),Est Cost (INR),Avg Eco Score,ISG Saved (s),Harsh Brakes")
-    val byMonth = rides.groupBy { monthFmt.format(java.util.Date(it.startTimeMs)) }.toSortedMap(reverseOrder())
-    for ((month, list) in byMonth) {
-        val dist = list.sumOf { it.distanceKm.toDouble() }
-        val moving = list.sumOf { it.movingSec } / 60
-        val idle = list.sumOf { it.idleSec } / 60
-        val avgSpd = list.map { it.avgSpeedKmh.toDouble() }.average()
-        val topSpd = list.maxOf { it.topSpeedKmh }
-        val fuel = list.sumOf { it.estimatedFuelLiters.toDouble() }
-        val cost = list.sumOf { it.estimatedCostInr.toDouble() }
-        val eco = list.map { it.ecoScore.toDouble() }.average()
-        val isg = list.sumOf { it.isgActiveSec }
-        val harsh = list.sumOf { it.harshBrakeCount }
-        sb.appendLine("$month,${list.size},${String.format(Locale.US, "%.2f", dist)},$moving,$idle,${String.format(Locale.US, "%.1f", avgSpd)},$topSpd,${String.format(Locale.US, "%.2f", fuel)},${String.format(Locale.US, "%.0f", cost)},${String.format(Locale.US, "%.0f", eco)},$isg,$harsh")
-    }
-
-    sb.appendLine()
-    sb.appendLine("DAILY BREAKDOWN")
-    sb.appendLine("Date,Month,Rides,Distance (km),Moving (min),Idle (min),Avg Speed (km/h),Top Speed (km/h),Est Fuel (L),Est Cost (INR),Avg Eco Score,Start Odo (km),End Odo (km),ISG Saved (s),Harsh Brakes")
-    val byDay = rides.groupBy { dayFmt.format(java.util.Date(it.startTimeMs)) }.toSortedMap(reverseOrder())
-    for ((day, list) in byDay) {
-        val month = day.substring(0, 7)
-        val dist = list.sumOf { it.distanceKm.toDouble() }
-        val moving = list.sumOf { it.movingSec } / 60
-        val idle = list.sumOf { it.idleSec } / 60
-        val avgSpd = list.map { it.avgSpeedKmh.toDouble() }.average()
-        val topSpd = list.maxOf { it.topSpeedKmh }
-        val fuel = list.sumOf { it.estimatedFuelLiters.toDouble() }
-        val cost = list.sumOf { it.estimatedCostInr.toDouble() }
-        val eco = list.map { it.ecoScore.toDouble() }.average()
-        val startOdo = list.minOf { it.startOdometerKm }
-        val endOdo = list.maxOf { it.endOdometerKm }
-        val isg = list.sumOf { it.isgActiveSec }
-        val harsh = list.sumOf { it.harshBrakeCount }
-        sb.appendLine("$day,$month,${list.size},${String.format(Locale.US, "%.2f", dist)},$moving,$idle,${String.format(Locale.US, "%.1f", avgSpd)},$topSpd,${String.format(Locale.US, "%.2f", fuel)},${String.format(Locale.US, "%.0f", cost)},${String.format(Locale.US, "%.0f", eco)},${startOdo.toInt()},${endOdo.toInt()},$isg,$harsh")
-    }
-    return sb.toString()
 }
