@@ -73,6 +73,27 @@ object AnalyticsCalculator {
     const val TANK_LITERS = 5.1f
     const val RESERVE_LITERS = 0.8f
 
+    /** Litres per bar assumed until real full-tank fills are available. */
+    const val DEFAULT_LITERS_PER_BAR = TANK_LITERS / Telemetry.FUEL_BAR_MAX
+
+    /**
+     * Median litres-per-bar measured from full-tank fills:
+     * litres added ÷ bars filled (6 − bars before the fill).
+     *
+     * The gauge is not perfectly linear and the reserve sits below bar 0, so
+     * a rider's own fills beat the 0.85 L assumption. Two samples are the
+     * minimum; one fill is too easy to distort with a stale bar reading.
+     */
+    fun calibratedLitersPerBar(refills: List<RefillEntity>): Float {
+        val samples = refills
+            .filter { it.isFullTank && it.liters > 0f && it.preFillBars in 0..5 }
+            .map { it.liters / (Telemetry.FUEL_BAR_MAX - it.preFillBars).toFloat() }
+            .filter { it in 0.4f..1.2f }
+            .sorted()
+        if (samples.size < 2) return DEFAULT_LITERS_PER_BAR
+        return samples[samples.size / 2]
+    }
+
     /** Segments below these are too noisy to call a mileage figure. */
     const val MIN_SEGMENT_KM = 30f
     const val MIN_SEGMENT_FUEL_L = 0.8f
@@ -98,6 +119,7 @@ object AnalyticsCalculator {
      */
     fun computeSegments(chronologicalRefills: List<RefillEntity>): List<RefillSegmentResult> {
         if (chronologicalRefills.isEmpty()) return emptyList()
+        val perBar = calibratedLitersPerBar(chronologicalRefills)
         val out = mutableListOf<RefillSegmentResult>()
         out.add(RefillSegmentResult(chronologicalRefills.first(), null, true))
         for (i in 1 until chronologicalRefills.size) {
@@ -106,7 +128,7 @@ object AnalyticsCalculator {
             val dist = curr.odometerKm - prev.odometerKm
             val canBeExact = prev.isFullTank && curr.isFullTank && curr.liters > 0f
             val barDiff = (prev.preFillBars - curr.preFillBars).toFloat()
-            val levelAdjust = TANK_LITERS * (barDiff / Telemetry.FUEL_BAR_MAX.toFloat())
+            val levelAdjust = perBar * barDiff
             val fuelConsumed = if (canBeExact) curr.liters else prev.liters + levelAdjust
             val enoughData = dist >= MIN_SEGMENT_KM && fuelConsumed >= MIN_SEGMENT_FUEL_L
             val kmpl = if (fuelConsumed > 0.05f && dist > 0f) dist / fuelConsumed else -1f

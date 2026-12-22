@@ -40,6 +40,32 @@ class AnalyticsCalculatorTest {
     }
 
     @Test
+    fun gaugeEstimateCalibratesFromFullTankFills() {
+        fun full(id: Long, odo: Float, pre: Int, litres: Float) = RefillEntity(
+            id, id * 1000L, odo, litres, litres * 100f, 100f, pre, 6,
+            pre * 100f / 6f, 100f, isFullTank = true, isAutoDetected = false, isConfirmed = true
+        )
+        val r1 = full(1, 1000f, 2, 2.8f)
+        val r2 = full(2, 1120f, 2, 2.8f)
+        // Two full fills from 2 bars with 2.8 L added -> 0.70 L per bar.
+        assertEquals(0.7f, AnalyticsCalculator.calibratedLitersPerBar(listOf(r1, r2)), 0.02f)
+        // One sample is not enough: fall back to the 0.85 L assumption.
+        assertEquals(
+            AnalyticsCalculator.DEFAULT_LITERS_PER_BAR,
+            AnalyticsCalculator.calibratedLitersPerBar(listOf(r1)),
+            0.001f,
+        )
+        // A partial fill after the calibrated full fills uses 0.70 L/bar:
+        // 2.8 L added at r2 + (2 - 3) bars × 0.70 = 2.1 L over 126 km = 60 km/L.
+        val r3 = RefillEntity(
+            3, 3000L, 1246f, 1.0f, 100f, 100f, 3, 4,
+            50f, 66f, isFullTank = false, isAutoDetected = false, isConfirmed = true
+        )
+        val seg = AnalyticsCalculator.computeSegments(listOf(r1, r2, r3))[2]
+        assertEquals(60f, seg.segmentMileageKmL!!, 0.5f)
+    }
+
+    @Test
     fun ecoScoreAndHarshBrakeDebounce() {
         val sampler = BehaviorSampler()
         sampler.onTick(40f, false, 0L)

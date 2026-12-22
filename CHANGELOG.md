@@ -8,6 +8,8 @@ and [docs/CAPTURE.md](docs/CAPTURE.md).
 
 - **Updates can no longer wipe your data.** The database upgrade path used to drop every table when the schema changed, which would have erased all rides, fill-ups and routes on a future update. It now adds missing columns in place, and a new Robolectric test upgrades an old database and proves every row survives.
 - **Backups are complete now.** Export used to leave out fill-up notes, battery voltage, engine temperature, RPM, throttle, 0–60 time, trip F metres, cluster economy/DTE, service/MIL/side-stand flags and **all route waypoints**. Export format v3 includes them; importing a v2 backup still works (missing fields fall back to defaults), and a round-trip test checks every field.
+- **Feature flags** (`prefs/FeatureFlags`): local on/off switches so a risky feature can be staged or disabled without a new APK.
+- **Self-calibrating fuel gauge.** Gauge-estimated mileage (partial fills) no longer assumes 0.85 L per bar forever: once you have two full-tank fills, the app uses the median litres-per-bar measured from your own pump litres and bar readings. Falls back to 0.85 L until then.
 
 ## v4.4.1 — 2026-12-22 (versionCode 56)
 
