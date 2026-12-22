@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.max
 import kotlin.math.roundToLong
 
 data class RefillEntity(
@@ -118,10 +117,14 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
     fun observeMonthRefills(monthStartMs: Long): Flow<List<RefillEntity>> = refillsFlow.map { list -> list.filter { it.timestamp >= monthStartMs } }
     fun observeRidesSince(startEpochDay: Long): Flow<List<RideSessionEntity>> = ridesFlow.map { list -> list.filter { it.dateEpochDay >= startEpochDay }.sortedBy { it.dateEpochDay } }
     fun observeAllRides(): Flow<List<RideSessionEntity>> = ridesFlow
+    /**
+     * True calendar-day average over the last 30 days (km ÷ 30), not km per
+     * riding day — dividing by only the days ridden overstated daily use and
+     * made service due sooner than it really is.
+     */
     fun observeAvgDailyKm30d(thirtyDaysAgoEpoch: Long): Flow<Float> = ridesFlow.map { list ->
         val recent = list.filter { it.dateEpochDay >= thirtyDaysAgoEpoch }
-        val days = max(1, recent.map { it.dateEpochDay }.distinct().size)
-        recent.sumOf { it.distanceKm.toDouble() }.toFloat() / days
+        recent.sumOf { it.distanceKm.toDouble() }.toFloat() / 30f
     }
 
     fun observeRideWithWaypoints(rideId: Long): Flow<RideWithWaypoints?> =

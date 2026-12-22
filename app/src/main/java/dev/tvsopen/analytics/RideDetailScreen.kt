@@ -193,7 +193,11 @@ fun RideDetailScreen(rideId: Long, onBack: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DetailMetricTile(Modifier.weight(1f), "Smooth Accel", "${r.smoothAccelPct.toInt()}%")
-                        DetailMetricTile(Modifier.weight(1f), "ISG Idle Saved", "${r.isgActiveSec}s")
+                        // The scooter sends no ISG on/off signal, so a 0 s tile
+                        // would look like a measured zero. Show it only if recorded.
+                        if (r.isgActiveSec > 0) {
+                            DetailMetricTile(Modifier.weight(1f), "ISG Idle Saved", "${r.isgActiveSec}s")
+                        }
                         DetailMetricTile(Modifier.weight(1f), "Harsh Brakes", "${r.harshBrakeCount}")
                     }
                 }

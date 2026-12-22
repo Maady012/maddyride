@@ -15,6 +15,8 @@ and [docs/CAPTURE.md](docs/CAPTURE.md).
   - **Monthly summary km/L** now comes from fill segments ending in that month, instead of dividing one month's riding by another month's fill litres (null when no segment ends in the month).
   - **No fake ISG measurement.** The suggestion no longer claims "ISG covers X% of idle" (the telemetry has no ISG flag, so it was always 0%); high idle share now gives a plain switch-off tip.
   - **Battery tile fixed.** Rides & Tips showed 1.2 V instead of 12.4 V (decivolts divided by 10 twice).
+  - **Service-due prediction fixed.** It now averages km over 30 calendar days (not just the days you rode, which overstated daily use and made service look due sooner), and shows distance only ("Next Service: In N km") until there is riding history — no placeholder 20 km/day.
+  - **Ride Detail:** the "ISG Idle Saved" tile is hidden when no ISG time was recorded (the scooter sends no ISG signal, so 0 s looked like a measurement).
   - **Small fixes:** Today/week/month refresh after midnight; Fuel Report fill-up odometer fallback includes the last fill-up; trend chart uses only valid segments; "1 fill-up" wording.
 
 ## v4.4.0 — 2026-12-22 (versionCode 55)

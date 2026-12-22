@@ -97,7 +97,8 @@ fun AnalyticsScreen() {
     }
     val weekRides by dao.observeRidesSince(weekStartEpoch).collectAsState(initial = emptyList())
     val allRides by dao.observeAllRides().collectAsState(initial = emptyList())
-    val avgDaily30d by dao.observeAvgDailyKm30d(todayEpoch - 30L).collectAsState(initial = 20f)
+    val avgDaily30dFlow = remember(todayEpoch) { dao.observeAvgDailyKm30d(todayEpoch - 30L) }
+    val avgDaily30d by avgDaily30dFlow.collectAsState(initial = null as Float?)
 
     val cloudState by CloudSyncManager.stateFlow.collectAsState()
     var syncNote by remember { mutableStateOf<String?>(null) }

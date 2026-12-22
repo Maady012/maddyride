@@ -85,5 +85,9 @@ class AnalyticsCalculatorTest {
         assertEquals(880, p2.remainingKm)
         assertEquals(22, p2.estimatedDays)
         assertEquals("2nd Free Service", p2.tierLabel)
+
+        // No riding in the last 30 days -> distance only, no invented days.
+        assertNull(AnalyticsCalculator.predictService(5120f, null).estimatedDays)
+        assertNull(AnalyticsCalculator.predictService(5120f, 0f).estimatedDays)
     }
 }

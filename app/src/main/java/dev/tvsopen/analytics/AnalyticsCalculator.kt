@@ -50,7 +50,7 @@ data class MonthlyFuelSummary(
 data class ServicePrediction(
     val nextMilestoneKm: Int,
     val remainingKm: Int,
-    val estimatedDays: Int,
+    val estimatedDays: Int?,
     val tierLabel: String
 )
 
@@ -431,7 +431,12 @@ object AnalyticsCalculator {
         return ((weeklyKm / 38.0f) - (weeklyKm / avgMileageKmL)) * 2.31f
     }
 
-    fun predictService(currentOdoKm: Float, avgDailyKm30d: Float): ServicePrediction {
+    /**
+     * Estimates days until the next service milestone from the rider's real
+     * calendar-day average km (last 30 days ÷ 30). Null when there is no
+     * riding history to average, so the UI can show the distance only.
+     */
+    fun predictService(currentOdoKm: Float, avgDailyKm30d: Float?): ServicePrediction {
         val odo = currentOdoKm.toInt().coerceAtLeast(0)
         val (milestone, label) = when {
             odo < 750 -> 750 to "1st Free Service"
@@ -443,7 +448,7 @@ object AnalyticsCalculator {
             }
         }
         val rem = (milestone - odo).coerceAtLeast(0)
-        val days = (rem / max(10f, avgDailyKm30d)).roundToInt()
+        val days = avgDailyKm30d?.takeIf { it > 0f }?.let { (rem / max(10f, it)).roundToInt() }
         return ServicePrediction(milestone, rem, days, label)
     }
 

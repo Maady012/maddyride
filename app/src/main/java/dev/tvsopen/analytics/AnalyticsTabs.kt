@@ -451,7 +451,7 @@ internal fun RidesTipsTab(
     harshBrakes: Int?,
     smoothAccel: Float?,
     serviceRemainingKm: Int,
-    serviceDays: Int,
+    serviceDays: Int?,
     serviceTier: String,
     odoKm: Float,
     batteryV: Float?,
@@ -610,7 +610,11 @@ internal fun RidesTipsTab(
                 Column(Modifier.weight(1f)) {
                     Text("Next Service", color = AnMuted, fontSize = 11.sp)
                     Text(
-                        if (odoKm > 0f) "In $serviceRemainingKm km (~${serviceDays}d)" else "Waiting for odometer",
+                        if (odoKm > 0f) {
+                            "In $serviceRemainingKm km" + (serviceDays?.let { " (~${it}d)" } ?: "")
+                        } else {
+                            "Waiting for odometer"
+                        },
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
