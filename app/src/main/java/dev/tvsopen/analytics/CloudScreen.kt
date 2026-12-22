@@ -14,20 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
-import dev.tvsopen.session.Session
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.automirrored.filled.DirectionsBike
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,9 +48,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tvsopen.prefs.RidePrefs
+import dev.tvsopen.session.Session
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
@@ -68,6 +62,8 @@ private val CloudBlue = Color(0xFF0A66FF)
 private val CloudGreen = Color(0xFF22C55E)
 private val CloudOrange = Color(0xFFF59E0B)
 private val CloudMuted = Color(0xFF9CA3AF)
+
+private fun Int.kmText(): String = String.format(Locale.US, "%,d", this)
 
 @Composable
 fun CloudScreen(onBack: () -> Unit = {}) {
@@ -105,12 +101,10 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Column {
-                Text("TVS Cloud", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                val sub = snapshot?.let { s ->
-                    val loc = listOf(s.session.cityName, s.session.stateName).filter { it.isNotBlank() }.joinToString(", ")
-                    if (loc.isNotBlank()) "${s.session.fullName} • $loc" else s.session.fullName
-                } ?: "Sign in with TVS mobile + OTP"
-                Text(sub, color = CloudMuted, fontSize = 12.sp)
+                    Text("TVS Cloud", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    val sub = snapshot?.session?.fullName?.takeIf { it.isNotBlank() }?.let { "Signed in as $it" }
+                        ?: "Sign in with TVS mobile + OTP"
+                    Text(sub, color = CloudMuted, fontSize = 12.sp)
                 }
             }
             if (snapshot != null) {
@@ -156,7 +150,12 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                 border = BorderStroke(1.dp, CloudBlue.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(statusMsg!!, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                Text(
+                    statusMsg!!,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp),
+                )
             }
         }
 
@@ -171,7 +170,7 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("TVS Connect Login", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     Text(
-                        "Pulls your scooter VIN, cloud odometer, dealer service history, and past rides directly from TVS servers.",
+                        "Sign in with your TVS Connect mobile number to see your dealer service records and when your next service is due.",
                         color = CloudMuted,
                         fontSize = 12.sp,
                     )
@@ -236,7 +235,7 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                                     statusMsg = null
                                     scope.launch {
                                         TvsCloudApi.verifyOtpAndFetchAll(ctx, mobile, otp)
-                                            .onSuccess { statusMsg = "Synced all TVS server data" }
+                                            .onSuccess { statusMsg = "Signed in to TVS Connect" }
                                             .onFailure { statusMsg = it.message }
                                         busy = false
                                     }
@@ -254,59 +253,118 @@ fun CloudScreen(onBack: () -> Unit = {}) {
             }
         } else {
             val snap = snapshot!!
-            val vehicle = snap.vehicle
-            val overview = snap.overview
+            val historySorted = snap.serviceHistory.sortedWith(
+                compareByDescending<TvsServiceRecord> { it.closedDate }.thenByDescending { it.jobcardId }
+            )
+            val lastClosed = historySorted.firstOrNull {
+                it.status.equals("Closed", ignoreCase = true) && it.closedDate.isNotBlank()
+            }
 
-            // 1. Scooter Profile & Server Metrics Card
-            if (vehicle != null) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = CloudCard,
-                    border = BorderStroke(1.dp, CloudBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.AutoMirrored.Filled.DirectionsBike, null, tint = CloudGreen, modifier = Modifier.size(20.dp))
-                                Column {
-                                    Text(vehicle.series, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                    Text("VIN: ${vehicle.frameNo}", color = CloudMuted, fontSize = 11.sp)
-                                }
-                            }
-                            Surface(shape = RoundedCornerShape(8.dp), color = CloudSub) {
-                                Text(
-                                    "ID ${vehicle.vehicleId}",
-                                    color = CloudMuted,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
+            val liveOdo = liveTelemetry.odometerKm?.toFloat() ?: 0f
+            val savedOdo = RidePrefs.load(ctx).lastOdometerKm
+            val bestOdo = max(max(liveOdo, savedOdo), snap.overview?.odometerKm?.toFloat() ?: 0f)
+            val plan = TvsCloudApi.computeNextServicePlan(bestOdo, snap.serviceHistory)
+            val days = plan.daysRemaining
+            val overdue = plan.remainingKm <= 0 || (days != null && days <= 0)
+            val soon = plan.remainingKm <= 300 || (days != null && days <= 14)
+            val accent = if (overdue || soon) CloudOrange else CloudGreen
+            val pill = when {
+                overdue -> "DUE"
+                soon -> "DUE SOON"
+                else -> "ON TRACK"
+            }
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            CloudStatCol("CLOUD ODO", overview?.let { "${String.format(Locale.US, "%.1f", it.odometerKm)} km" } ?: "—", Color.White)
-                            CloudStatCol("AVG MILEAGE", overview?.let { "${String.format(Locale.US, "%.1f", it.avgMileage)} km/L" } ?: "—", CloudGreen)
-                            CloudStatCol("LAST FUEL", overview?.let { "${it.lastFuelBars} / 8 bars" } ?: "—", Color.White)
+            // 1. Next Service
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = CloudCard,
+                border = BorderStroke(1.dp, CloudBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("NEXT SERVICE", color = CloudMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(plan.nextServiceLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         }
+                        Surface(shape = RoundedCornerShape(8.dp), color = accent.copy(alpha = 0.16f)) {
+                            Text(
+                                pill,
+                                color = accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        if (plan.remainingKm <= 0) "Service due now" else "${plan.remainingKm.kmText()} km to go",
+                        color = accent,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (plan.nextDueDate != null) {
+                        val dueLine = when {
+                            days == null -> "Due by ${plan.nextDueDate}"
+                            days < 0L -> "Overdue by ${-days} days • was due ${plan.nextDueDate}"
+                            days == 0L -> "Due today • ${plan.nextDueDate}"
+                            else -> "Due by ${plan.nextDueDate} • $days days left"
+                        }
+                        Text(dueLine, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(CloudSub)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(plan.progress.coerceIn(0.03f, 1f))
+                                .fillMaxHeight()
+                                .background(accent)
+                        )
+                    }
+                    Text(
+                        "Odometer ${plan.effectiveOdoKm.toInt().kmText()} km • Next target ${plan.nextTargetKm.kmText()} km",
+                        color = CloudMuted,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
 
-                        if (overview != null) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CloudMiniTile(Modifier.weight(1f), "Top Speed", "${overview.topSpeedKmh} km/h")
-                                CloudMiniTile(Modifier.weight(1f), "Avg Speed", "${overview.avgSpeedKmh.toInt()} km/h")
-                                CloudMiniTile(Modifier.weight(1f), "Top RPM", "${overview.topRpm}")
-                                CloudMiniTile(Modifier.weight(1f), "CO₂", "${overview.co2SavedKg} kg")
-                            }
+            // 2. Last Service
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = CloudCard,
+                border = BorderStroke(1.dp, CloudBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("LAST SERVICE", color = CloudMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    if (lastClosed != null) {
+                        Text(lastClosed.serviceType, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(
+                            "${lastClosed.closedDate.take(10)} • ${lastClosed.odometerKm.ifBlank { "—" }} km",
+                            color = CloudMuted,
+                            fontSize = 12.sp,
+                        )
+                        if (lastClosed.dealerName.isNotBlank()) {
+                            Text(lastClosed.dealerName, color = CloudMuted, fontSize = 12.sp)
                         }
+                        val extra = listOf(
+                            "Job card #${lastClosed.jobcardId}",
+                            lastClosed.status,
+                            lastClosed.serviceMode,
+                        ).filter { it.isNotBlank() }
+                        Text(extra.joinToString(" • "), color = CloudMuted, fontSize = 11.sp)
+                    } else {
+                        Text("No dealer service record yet.", color = CloudMuted, fontSize = 12.sp)
                     }
                 }
             }
 
-            // 2. Dealer Service History Card
+            // 3. Service History (what has been done)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = CloudCard,
@@ -314,14 +372,16 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Build, null, tint = CloudOrange, modifier = Modifier.size(18.dp))
-                        Text("Dealer Service History (${snap.serviceHistory.size})", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    }
-                    if (snap.serviceHistory.isEmpty()) {
+                    Text(
+                        "Service History (${historySorted.size})",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                    )
+                    if (historySorted.isEmpty()) {
                         Text("No dealer service records returned.", color = CloudMuted, fontSize = 12.sp)
                     } else {
-                        snap.serviceHistory.forEach { rec ->
+                        historySorted.forEach { rec ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = CloudSub,
@@ -348,113 +408,12 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                                         }
                                     }
                                     Text(
-                                        "${rec.closedDate.take(10)} • ${rec.odometerKm} km • Jobcard #${rec.jobcardId}",
+                                        "${rec.closedDate.take(10)} • ${rec.odometerKm.ifBlank { "—" }} km • Job card #${rec.jobcardId}",
                                         color = CloudMuted,
                                         fontSize = 12.sp,
                                     )
-                                    Text(rec.dealerName, color = CloudMuted, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    val liveOdo = liveTelemetry.odometerKm?.toFloat() ?: 0f
-                    val savedOdo = dev.tvsopen.prefs.RidePrefs.load(ctx).lastOdometerKm
-                    val bestOdo = max(max(liveOdo, savedOdo), overview?.odometerKm?.toFloat() ?: 0f)
-                    val plan = TvsCloudApi.computeNextServicePlan(bestOdo, snap.serviceHistory)
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = CloudGreen.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, CloudGreen.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val dueText = buildString {
-                                append("${plan.remainingKm} km")
-                                plan.daysRemaining?.let { d ->
-                                    append(if (d <= 0L) " • Due now!" else " or ${d}d left")
-                                }
-                            }
-                            val isUrgent = (plan.daysRemaining ?: 999L) <= 14L || plan.remainingKm <= 300
-                            val accent = if (isUrgent) CloudOrange else CloudGreen
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Next: ${plan.nextServiceLabel}", color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text(dueText, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            }
-                            Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(CloudSub)) {
-                                Box(Modifier.fillMaxWidth(plan.progress.coerceIn(0.03f, 1f)).fillMaxHeight().background(accent))
-                            }
-                            Text(
-                                "Odo: ${plan.effectiveOdoKm.toInt()} / ${plan.nextTargetKm} km" +
-                                    (plan.nextDueDate?.let { " • Due by $it" } ?: "") +
-                                    (plan.lastServiceLabel?.let { " • Last: $it (${plan.lastServiceOdoKm ?: 0} km)" } ?: ""),
-                                color = CloudMuted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. TVS Cloud Rides (LastNRides)
-            val cloudRides = overview?.rides ?: emptyList()
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = CloudCard,
-                border = BorderStroke(1.dp, CloudBorder),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Route, null, tint = CloudBlue, modifier = Modifier.size(18.dp))
-                        Text("TVS Server Rides (${cloudRides.size})", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    }
-                    if (cloudRides.isEmpty()) {
-                        Text("No cloud rides recorded on TVS server yet.", color = CloudMuted, fontSize = 12.sp)
-                    } else {
-                        val fmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US) }
-                        cloudRides.forEach { r ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = CloudSub,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            if (r.startMs > 0L) fmt.format(Date(r.startMs)) else "Ride #${r.travelId}",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                        )
-                                        Text(
-                                            "${String.format(Locale.US, "%.1f", r.distanceKm)} km • ${String.format(Locale.US, "%.1f", r.avgMileage)} km/L",
-                                            color = CloudGreen,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                    Text(
-                                        "Top ${r.topSpeedKmh} km/h • Avg ${r.avgSpeedKmh.toInt()} km/h • Peak ${r.topRpm} RPM",
-                                        color = CloudMuted,
-                                        fontSize = 11.sp,
-                                    )
-                                    val totalMode = max(1L, r.ecoTimeMs + r.powerTimeMs).toFloat()
-                                    val ecoW = max(0.05f, r.ecoTimeMs / totalMode)
-                                    val pwrW = max(0.02f, r.powerTimeMs / totalMode)
-                                    Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
-                                        Box(Modifier.weight(ecoW).fillMaxHeight().background(CloudGreen))
-                                        Box(Modifier.weight(pwrW).fillMaxHeight().background(CloudOrange))
-                                    }
-                                    if (r.startLocation.isNotBlank()) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Filled.LocationOn, null, tint = CloudMuted, modifier = Modifier.size(13.dp))
-                                            Text(r.startLocation, color = CloudMuted, fontSize = 11.sp)
-                                        }
+                                    if (rec.dealerName.isNotBlank()) {
+                                        Text(rec.dealerName, color = CloudMuted, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -464,7 +423,7 @@ fun CloudScreen(onBack: () -> Unit = {}) {
             }
         }
 
-        // 4. Personal Supabase App Sync Card (always accessible)
+        // Personal Supabase App Sync Card (our own app backup, not TVS data)
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = CloudCard,
@@ -476,7 +435,11 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Icon(Icons.Filled.CloudDone, null, tint = CloudBlue, modifier = Modifier.size(20.dp))
                     Column {
                         Text(
@@ -510,30 +473,6 @@ fun CloudScreen(onBack: () -> Unit = {}) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CloudStatCol(label: String, value: String, valueColor: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = CloudMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        Text(value, color = valueColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun CloudMiniTile(modifier: Modifier, label: String, value: String) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = CloudSub,
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, color = CloudMuted, fontSize = 10.sp)
-            Spacer(Modifier.height(2.dp))
-            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

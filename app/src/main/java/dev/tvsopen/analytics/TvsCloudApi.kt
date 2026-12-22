@@ -135,7 +135,7 @@ object TvsCloudApi {
                 put("publicKey", "")
             }
             val (code, resp) = httpCall("POST", "${BASE}UserLogin/Loginv1", body.toString(), emptyMap())
-            val json = JSONObject(resp)
+            val json = parseJson(code, resp)
             if (code !in 200..299 || !json.optString("Result").equals("success", ignoreCase = true)) {
                 error(json.optString("Message").ifBlank { "OTP send failed ($code)" })
             }
@@ -166,7 +166,7 @@ object TvsCloudApi {
                     body.toString(),
                     mapOf("Version" to "4.0.0"),
                 )
-                val json = JSONObject(resp)
+                val json = parseJson(code, resp)
                 if (code !in 200..299 || !json.optString("Result").equals("success", ignoreCase = true)) {
                     error(json.optString("Message").ifBlank { "OTP verification failed ($code)" })
                 }
@@ -183,6 +183,14 @@ object TvsCloudApi {
         }
     }
 
+    private fun sessionExpired(): Nothing =
+        error("TVS session expired — please sign in again with OTP")
+
+    private fun parseJson(code: Int, resp: String): JSONObject =
+        runCatching { JSONObject(resp) }.getOrElse {
+            error("TVS server returned an unexpected response ($code)")
+        }
+
     private fun fetchAndCacheAll(ctx: Context, session: TvsAuthSession): TvsCloudSnapshot {
         val headers = mapOf(
             "Token" to session.token,
@@ -190,22 +198,28 @@ object TvsCloudApi {
             "ICEUserId" to session.userId.toString(),
             "Version" to "4.0.0",
         )
-        val (_, dashRaw) = httpCall(
+        val (dc, dashRaw) = httpCall(
             "GET",
             "${BASE}UserDashboard/GetDashboardDetail?userid=${session.userId}",
             null,
             headers,
         )
-        val dashJson = JSONObject(dashRaw)
-        if (dashJson.optInt("StatusCode") == 401) {
-            error("TVS session expired — please sign in again with OTP")
-        }
+        if (dc == 401) sessionExpired()
+        val dashJson = parseJson(dc, dashRaw)
+        if (dashJson.optInt("StatusCode") == 401) sessionExpired()
         val vehicle = parseDashboardVehicle(dashJson)
 
         val history = if (vehicle != null && vehicle.frameNo.isNotBlank()) {
             val frameEnc = URLEncoder.encode(vehicle.frameNo, "UTF-8")
             val (hc, histRaw) = httpCall("GET", "${BASE}Service/GetServiceHistory?frameNo=$frameEnc", null, headers)
-            if (hc in 200..299) parseServiceHistory(JSONObject(histRaw)) else emptyList()
+            if (hc == 401) sessionExpired()
+            if (hc in 200..299) {
+                val histJson = parseJson(hc, histRaw)
+                if (histJson.optInt("StatusCode") == 401) sessionExpired()
+                parseServiceHistory(histJson)
+            } else {
+                emptyList()
+            }
         } else {
             emptyList()
         }
@@ -217,7 +231,14 @@ object TvsCloudApi {
                 null,
                 headers,
             )
-            if (oc in 200..299) parseVehicleOverview(JSONObject(ovRaw)) else null
+            if (oc == 401) sessionExpired()
+            if (oc in 200..299) {
+                val ovJson = parseJson(oc, ovRaw)
+                if (ovJson.optInt("StatusCode") == 401) sessionExpired()
+                parseVehicleOverview(ovJson)
+            } else {
+                null
+            }
         } else {
             null
         }
@@ -259,34 +280,69 @@ object TvsCloudApi {
         return code to text
     }
 
+    private fun freeTierOf(serviceType: String): Int? {
+        val t = serviceType.lowercase()
+        return when {
+            t.contains("1st") -> 1
+            t.contains("2nd") -> 2
+            t.contains("3rd") -> 3
+            else -> null
+        }
+    }
+
+    /**
+     * Next service plan driven by the dealer's own closed service records, so
+     * every further service advances: 1st free -> 2nd free -> 3rd free ->
+     * periodic paid every 6000 km counted from the last completed service's
+     * odometer. A free service that is not in the records yet is never skipped
+     * just because the odometer has passed its target.
+     *
+     * With no closed records at all, the odometer alone picks the milestone
+     * (750 / 6000 / 12000 km, then every 6000 km).
+     */
     fun computeNextServicePlan(
         effectiveOdoKm: Float,
         history: List<TvsServiceRecord>,
         today: LocalDate = LocalDate.now(),
     ): TvsNextServicePlan {
-        val lastClosed = history.firstOrNull { it.status.equals("Closed", ignoreCase = true) }
-            ?: history.firstOrNull()
-        val lastType = lastClosed?.serviceType ?: ""
-        val lastOdo = lastClosed?.odometerKm?.toFloatOrNull()?.toInt()
+        val closed = history
+            .filter { it.status.equals("Closed", ignoreCase = true) && it.closedDate.isNotBlank() }
+            .sortedWith(
+                compareBy<TvsServiceRecord> { it.closedDate }
+                    .thenBy { it.odometerKm.toIntOrNull() ?: 0 }
+            )
+        val lastClosed = closed.lastOrNull()
+        val lastOdo = lastClosed?.odometerKm?.toIntOrNull()
         val odo = maxOf(effectiveOdoKm, lastOdo?.toFloat() ?: 0f)
+        val doneTiers = closed.mapNotNull { freeTierOf(it.serviceType) }.toSet()
 
-        val completedTier = when {
-            history.any { it.serviceType.contains("3rd", ignoreCase = true) && it.status.equals("Closed", true) } -> 3
-            history.any { it.serviceType.contains("2nd", ignoreCase = true) && it.status.equals("Closed", true) } -> 2
-            history.any { it.serviceType.contains("1st", ignoreCase = true) && it.status.equals("Closed", true) } -> 1
-            else -> 0
-        }
-
-        val (prevKm, targetKm, label) = when {
-            completedTier < 1 && odo < 750f -> Triple(0f, 750, "1st Free Service")
-            completedTier < 2 && odo < 6000f -> Triple(if (completedTier >= 1) 750f else 0f, 6000, "2nd Free Service")
-            completedTier < 3 && odo < 12000f -> Triple(6000f, 12000, "3rd Free Service")
-            else -> {
-                val base = ((odo.toInt() / 6000) * 6000).coerceAtLeast(12000)
-                Triple(base.toFloat(), base + 6000, "Periodic Paid Service")
+        val openTier: Int? = if (closed.isEmpty()) {
+            when {
+                odo < 750f -> 1
+                odo < 6000f -> 2
+                odo < 12000f -> 3
+                else -> null
             }
+        } else {
+            (1..3).firstOrNull { it !in doneTiers }
         }
-        val intervalDays = if (completedTier == 0) 60L else 180L
+
+        val triple = if (openTier != null) {
+            when (openTier) {
+                1 -> Triple(0f, 750, "1st Free Service")
+                2 -> Triple(750f, 6000, "2nd Free Service")
+                else -> Triple(6000f, 12000, "3rd Free Service")
+            }
+        } else {
+            val base = lastOdo?.takeIf { it > 0 }
+                ?: ((odo.toInt() / 6000) * 6000).coerceAtLeast(12000)
+            Triple(base.toFloat(), base + 6000, "Periodic Paid Service")
+        }
+        val prevKm = triple.first
+        val targetKm = triple.second
+        val label = triple.third
+
+        val intervalDays = if (openTier == 1) 60L else 180L
         val lastDateStr = lastClosed?.closedDate?.take(10)?.takeIf { it.isNotBlank() }
         val lastLocalDate = lastDateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val dueLocalDate = lastLocalDate?.plusDays(intervalDays)
@@ -304,7 +360,7 @@ object TvsCloudApi {
             effectiveOdoKm = odo,
             remainingKm = remaining,
             progress = progress,
-            lastServiceLabel = lastType.takeIf { it.isNotBlank() },
+            lastServiceLabel = lastClosed?.serviceType?.takeIf { it.isNotBlank() },
             lastServiceOdoKm = lastOdo,
             lastServiceDate = lastDateStr,
             nextDueDate = dueLocalDate?.toString(),

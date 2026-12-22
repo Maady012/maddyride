@@ -3,6 +3,7 @@ package dev.tvsopen.analytics
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 
@@ -124,5 +125,64 @@ class TvsCloudApiTest {
         assertEquals(406, plan.lastServiceOdoKm)
         assertEquals("2027-02-01", plan.nextDueDate)
         assertEquals(48L, plan.daysRemaining)
+    }
+
+    @Test
+    fun nextServiceAdvancesThroughFreeThenPeriodicServices() {
+        val pdi = TvsServiceRecord(35604L, "PDI", "Closed", "2026-06-30", "5", "PR AUTOCRAFT", "Normal")
+        val first = TvsServiceRecord(37061L, "1st Free Service", "Closed", "2026-08-05", "406", "PR AUTOCRAFT", "Normal")
+        val second = TvsServiceRecord(41001L, "2nd Free Service", "Closed", "2027-01-10", "6100", "PR AUTOCRAFT", "Normal")
+        val third = TvsServiceRecord(45001L, "3rd Free Service", "Closed", "2027-08-01", "12050", "PR AUTOCRAFT", "Normal")
+        val paid = TvsServiceRecord(50001L, "Periodic Paid Service", "Closed", "2028-02-01", "18100", "PR AUTOCRAFT", "Normal")
+
+        // 2nd free closed -> next is the 3rd free service.
+        val plan3 = TvsCloudApi.computeNextServicePlan(
+            6500f, listOf(second, first, pdi), today = LocalDate.of(2027, 2, 1),
+        )
+        assertEquals("3rd Free Service", plan3.nextServiceLabel)
+        assertEquals(12000, plan3.nextTargetKm)
+        assertEquals(5500, plan3.remainingKm)
+        assertEquals("2nd Free Service", plan3.lastServiceLabel)
+        assertEquals(6100, plan3.lastServiceOdoKm)
+
+        // 3rd free closed -> periodic paid service counted from the 3rd service odometer.
+        val planPaid = TvsCloudApi.computeNextServicePlan(
+            12100f, listOf(third, second, first, pdi), today = LocalDate.of(2027, 8, 10),
+        )
+        assertEquals("Periodic Paid Service", planPaid.nextServiceLabel)
+        assertEquals(18050, planPaid.nextTargetKm)
+        assertEquals(5950, planPaid.remainingKm)
+        assertEquals("2028-01-28", planPaid.nextDueDate)
+
+        // First paid service closed -> the next periodic service moves on again.
+        val planPaid2 = TvsCloudApi.computeNextServicePlan(
+            18200f, listOf(paid, third, second, first, pdi), today = LocalDate.of(2028, 2, 2),
+        )
+        assertEquals("Periodic Paid Service", planPaid2.nextServiceLabel)
+        assertEquals(24100, planPaid2.nextTargetKm)
+        assertEquals(5900, planPaid2.remainingKm)
+        assertEquals(18100, planPaid2.lastServiceOdoKm)
+    }
+
+    @Test
+    fun unclosedFreeServiceIsShownOverdueInsteadOfSkipped() {
+        val pdi = TvsServiceRecord(35604L, "PDI", "Closed", "2026-06-30", "5", "PR AUTOCRAFT", "Normal")
+        val first = TvsServiceRecord(37061L, "1st Free Service", "Closed", "2026-08-05", "406", "PR AUTOCRAFT", "Normal")
+        val plan = TvsCloudApi.computeNextServicePlan(7000f, listOf(first, pdi), today = LocalDate.of(2027, 2, 1))
+        assertEquals("2nd Free Service", plan.nextServiceLabel)
+        assertEquals(0, plan.remainingKm)
+    }
+
+    @Test
+    fun withoutDealerHistoryOdometerPicksTheMilestone() {
+        val first = TvsCloudApi.computeNextServicePlan(200f, emptyList(), today = LocalDate.of(2026, 12, 22))
+        assertEquals("1st Free Service", first.nextServiceLabel)
+        assertEquals(550, first.remainingKm)
+        assertNull(first.lastServiceLabel)
+        assertNull(first.nextDueDate)
+
+        val paid = TvsCloudApi.computeNextServicePlan(13000f, emptyList())
+        assertEquals("Periodic Paid Service", paid.nextServiceLabel)
+        assertEquals(18000, paid.nextTargetKm)
     }
 }

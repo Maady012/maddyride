@@ -9,6 +9,7 @@ and [docs/CAPTURE.md](docs/CAPTURE.md).
 - **Service & document reminders.** Analytics → Rides & Tips now has a Documents card for Insurance, PUC and RC expiry dates (tap to set, "Clear" to unset). Status turns orange within 30 days and when expired. The Next Service tile (km + days) feeds the same alert.
 - **One reminder notification per day** when service is due/due soon (within 500 km or 14 days) or a document is due/expired. Silent when everything is OK or unset; needs the notification permission the app already asks for. Checked at app start, after a ride saves, and when you edit a date.
 - Stored in SharedPreferences, so no database change and no risk to rides/fill-ups. Pure date logic is unit-tested (`ReminderCalculatorTest`).
+- **TVS Cloud screen is service-only now.** Mobile + OTP sign-in stays; after sign-in the screen shows just **Next Service**, **Last Service** and the dealer **Service History** — VIN, fuel bars, mileage, speeds, RPM, CO₂ and cloud rides are no longer shown. Next service is calculated from your closed dealer job cards and advances through every service: 1st free → 2nd free → 3rd free → periodic paid every 6000 km from the last service odometer. An unclosed free service is shown as due instead of being skipped. Session expiry is now caught on every TVS call, and non-JSON server responses show a plain error message.
 
 ## v4.4.2 — 2026-12-22 (versionCode 57)
 
