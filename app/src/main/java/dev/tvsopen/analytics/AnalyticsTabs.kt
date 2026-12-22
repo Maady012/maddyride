@@ -457,9 +457,11 @@ internal fun RidesTipsTab(
     batteryV: Float?,
     rpm: Int?,
     fuelBars: Int?,
+    documents: List<DocumentReminder>,
     onRideClick: (Long) -> Unit,
     onTipsClick: () -> Unit,
     onTelematicsClick: () -> Unit,
+    onDocumentClick: (String) -> Unit,
     thumbnail: @Composable (Long) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -591,6 +593,42 @@ internal fun RidesTipsTab(
                             Text(t.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text(t.detail, color = AnMuted, fontSize = 12.sp)
                         }
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = AnCard,
+            border = BorderStroke(1.dp, AnBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Documents", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Tap to set expiry", color = AnMuted, fontSize = 11.sp)
+                }
+                documents.forEach { d ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDocumentClick(d.key) }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(d.label, color = Color.White, fontSize = 13.sp)
+                        Text(
+                            documentStatusText(d),
+                            color = documentStatusColor(d.urgency),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }
@@ -786,4 +824,17 @@ private fun WeeklyBarChart(rides: List<RideSessionEntity>, todayEpoch: Long) {
             )
         }
     }
+}
+
+private fun documentStatusText(d: DocumentReminder): String = when (d.urgency) {
+    ReminderUrgency.UNSET -> "Not set"
+    ReminderUrgency.DUE -> "Expired ${-(d.daysLeft ?: 0L)}d ago"
+    ReminderUrgency.SOON -> if (d.daysLeft == 0L) "Expires today" else "${d.daysLeft}d left"
+    ReminderUrgency.OK -> "${d.daysLeft}d left"
+}
+
+private fun documentStatusColor(u: ReminderUrgency): Color = when (u) {
+    ReminderUrgency.UNSET -> AnMuted
+    ReminderUrgency.OK -> AnGreen
+    ReminderUrgency.SOON, ReminderUrgency.DUE -> AnOrange
 }

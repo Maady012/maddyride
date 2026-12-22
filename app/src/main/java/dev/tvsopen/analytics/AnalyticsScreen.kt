@@ -1,5 +1,6 @@
 package dev.tvsopen.analytics
 
+import android.app.DatePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import dev.tvsopen.session.Session
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.formatLastUpdated
 import dev.tvsopen.transport.ConnectionState
+import dev.tvsopen.prefs.ReminderStore
 import dev.tvsopen.ui.rememberNowTick
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -196,6 +199,32 @@ fun AnalyticsScreen() {
     val smoothAccel = latestRide?.smoothAccelPct
 
     val servicePred = remember(odoKm, avgDaily30d) { AnalyticsCalculator.predictService(odoKm, avgDaily30d) }
+    var documents by remember(todayEpoch) {
+        mutableStateOf(ReminderStore.documents(ctx, todayEpoch))
+    }
+    val openDocPicker: (String) -> Unit = { key ->
+        val current = ReminderStore.expiryEpochDay(ctx, key).takeIf { it > 0L }
+            ?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
+        val dlg = DatePickerDialog(
+            ctx,
+            { _, y, m, d ->
+                ReminderStore.setExpiryEpochDay(ctx, key, LocalDate.of(y, m + 1, d).toEpochDay())
+                documents = ReminderStore.documents(ctx, todayEpoch)
+                ReminderNotifier.checkAndNotify(ctx, odoKm, avgDaily30d, todayEpoch)
+            },
+            current.year,
+            current.monthValue - 1,
+            current.dayOfMonth,
+        )
+        dlg.setButton(DatePickerDialog.BUTTON_NEUTRAL, "Clear") { _, _ ->
+            ReminderStore.clearExpiry(ctx, key)
+            documents = ReminderStore.documents(ctx, todayEpoch)
+        }
+        dlg.show()
+    }
+    LaunchedEffect(odoKm, todayEpoch) {
+        ReminderNotifier.checkAndNotify(ctx, odoKm, avgDaily30d, todayEpoch)
+    }
     val weeklyKm = weekRides.sumOf { it.distanceKm.toDouble() }.toFloat()
     val weeklySec = weekRides.sumOf { it.durationSec }
     val co2Saved = displayMileage?.let { AnalyticsCalculator.co2SavedKg(weeklyKm, it) } ?: 0f
@@ -394,9 +423,11 @@ fun AnalyticsScreen() {
                     batteryV = telemetry.batteryVoltage?.toFloat(),
                     rpm = telemetry.engineRpm,
                     fuelBars = telemetry.fuelBars,
+                    documents = documents,
                     onRideClick = { selectedRideId = it },
                     onTipsClick = { showTipsDialog = true },
                     onTelematicsClick = { showTelematicsDialog = true },
+                    onDocumentClick = openDocPicker,
                     thumbnail = routeThumbnail,
                 )
             }

@@ -13,6 +13,7 @@ import dev.tvsopen.analytics.AnalyticsDatabase
 import dev.tvsopen.analytics.CloudSyncManager
 import dev.tvsopen.analytics.AnalyticsCalculator
 import dev.tvsopen.analytics.FuelJumpDetector
+import dev.tvsopen.analytics.ReminderNotifier
 import dev.tvsopen.analytics.RideTrackerManager
 import dev.tvsopen.transport.ConnectionState
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import dev.tvsopen.prefs.RidePrefs
 import dev.tvsopen.session.LastTelemetryStore
 import dev.tvsopen.session.Session
 import java.io.File
+import java.time.LocalDate
 
 class TvsApp : Application() {
     companion object {
@@ -61,6 +63,20 @@ class TvsApp : Application() {
             val segs = AnalyticsCalculator.computeSegments(refills)
             return AnalyticsCalculator.weightedAvgMileage(segs) ?: 48.0f
         }
+
+        // Service / document reminders: at most one notification per day, and
+        // only when something is due or due soon.
+        suspend fun checkReminders() {
+            runCatching {
+                ReminderNotifier.checkAndNotify(
+                    this@TvsApp,
+                    RidePrefs.load(this@TvsApp).lastOdometerKm,
+                    null,
+                    LocalDate.now().toEpochDay(),
+                )
+            }
+        }
+        appScope.launch { checkReminders() }
 
         appScope.launch {
             var lastSavedSig = ""
@@ -113,6 +129,7 @@ class TvsApp : Application() {
             Session.connection.collect { conn ->
                 if (conn.state != ConnectionState.CONNECTED && rideTracker.activeRideStartMs != null) {
                     rideTracker.finalizeRide(avgMileageKmL = currentAvgMileage())
+                    appScope.launch { checkReminders() }
                 }
                 // On every drop, save the final values immediately so the
                 // offline dashboard has the freshest reading, even if the

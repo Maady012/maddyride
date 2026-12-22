@@ -4,6 +4,12 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.4.3 — 2026-12-22 (versionCode 58)
+
+- **Service & document reminders.** Analytics → Rides & Tips now has a Documents card for Insurance, PUC and RC expiry dates (tap to set, "Clear" to unset). Status turns orange within 30 days and when expired. The Next Service tile (km + days) feeds the same alert.
+- **One reminder notification per day** when service is due/due soon (within 500 km or 14 days) or a document is due/expired. Silent when everything is OK or unset; needs the notification permission the app already asks for. Checked at app start, after a ride saves, and when you edit a date.
+- Stored in SharedPreferences, so no database change and no risk to rides/fill-ups. Pure date logic is unit-tested (`ReminderCalculatorTest`).
+
 ## v4.4.2 — 2026-12-22 (versionCode 57)
 
 - **Updates can no longer wipe your data.** The database upgrade path used to drop every table when the schema changed, which would have erased all rides, fill-ups and routes on a future update. It now adds missing columns in place, and a new Robolectric test upgrades an old database and proves every row survives.
