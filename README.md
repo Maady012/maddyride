@@ -21,7 +21,7 @@ contact/call-log data stays on the device.
 
 ## Status
 
-Current release: **v4.4.1** (versionCode 56, 2026-12-22) — debug builds are
+Current release: **v4.4.2** (versionCode 57, 2026-12-22) — debug builds are
 distributed as CI workflow artifacts only, not GitHub Releases.
 
 | Area | State |
