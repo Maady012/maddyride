@@ -1,12 +1,42 @@
 package dev.tvsopen.analytics
 
+import dev.tvsopen.session.Telemetry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 data class RefillSegmentResult(
     val refill: RefillEntity,
     val segmentMileageKmL: Float?,
-    val isPendingCalibration: Boolean
+    val isPendingCalibration: Boolean,
+    val distanceKm: Float? = null,
+    val fuelConsumedLiters: Float? = null,
+    val costPerKm: Float? = null,
+)
+
+data class PerformanceSummary(
+    val rideCount: Int,
+    val totalDistanceKm: Float,
+    val totalDurationSec: Int,
+    val estFuelLiters: Float,
+    val estCostInr: Float,
+    val avgEcoScore: Int,
+    val bestEcoScore: Int,
+    val topSpeedKmh: Int,
+    val avgSpeedKmh: Float,
+    val totalHarshBrakes: Int,
+    val clusterAvgKmpl: Int?,
+)
+
+data class MonthlyFuelSummary(
+    val monthKey: String,
+    val fills: Int,
+    val liters: Float,
+    val costInr: Float,
+    val distanceKm: Float,
+    val mileageKmL: Float?,
 )
 
 data class ServicePrediction(
@@ -31,7 +61,8 @@ data class BehaviorStats(
 )
 
 object AnalyticsCalculator {
-    const val TANK_LITERS = 5.0f
+    /** Jupiter 125 official tank size (TVS manual). */
+    const val TANK_LITERS = 5.1f
     const val RESERVE_LITERS = 0.8f
 
     fun currentTankLiters(fuelPct: Float): Float =
@@ -40,6 +71,12 @@ object AnalyticsCalculator {
     /**
      * Computes segment mileage across every consecutive pair of refills (partial >2 bars or full).
      * Expects [chronologicalRefills] sorted oldest -> newest.
+     *
+     * Uses the gauge bars recorded on each fill, not the stored percentage:
+     * old rows were saved on an 8-bar scale while the cluster has six bars,
+     * so bars are the reliable common unit. The fuel added at the previous
+     * fill plus the drop in level (in bars) since then is what this segment
+     * burned.
      */
     fun computeSegments(chronologicalRefills: List<RefillEntity>): List<RefillSegmentResult> {
         if (chronologicalRefills.isEmpty()) return emptyList()
@@ -48,13 +85,128 @@ object AnalyticsCalculator {
         for (i in 1 until chronologicalRefills.size) {
             val prev = chronologicalRefills[i - 1]
             val curr = chronologicalRefills[i]
-            val fuelConsumed = prev.liters + (TANK_LITERS * ((prev.preFillPct - curr.preFillPct) / 100f))
+            val barDiff = (prev.preFillBars - curr.preFillBars).toFloat()
+            val levelAdjust = TANK_LITERS * (barDiff / Telemetry.FUEL_BAR_MAX.toFloat())
+            val fuelConsumed = prev.liters + levelAdjust
             val dist = curr.odometerKm - prev.odometerKm
             val kmpl = if (fuelConsumed > 0.05f && dist > 0f) dist / fuelConsumed else -1f
             val valid = kmpl in 15.0f..85.0f
-            out.add(RefillSegmentResult(curr, if (valid) kmpl else null, !valid))
+            out.add(
+                RefillSegmentResult(
+                    refill = curr,
+                    segmentMileageKmL = if (valid) kmpl else null,
+                    isPendingCalibration = !valid,
+                    distanceKm = if (dist > 0f) dist else null,
+                    fuelConsumedLiters = if (fuelConsumed > 0.05f) fuelConsumed else null,
+                    costPerKm = if (valid && dist > 0f) curr.costInr / dist else null,
+                )
+            )
         }
         return out
+    }
+
+    /** Ribbon totals across every ride session stored locally. */
+    fun performanceSummary(rides: List<RideSessionEntity>): PerformanceSummary {
+        if (rides.isEmpty()) {
+            return PerformanceSummary(
+                rideCount = 0,
+                totalDistanceKm = 0f,
+                totalDurationSec = 0,
+                estFuelLiters = 0f,
+                estCostInr = 0f,
+                avgEcoScore = 0,
+                bestEcoScore = 0,
+                topSpeedKmh = 0,
+                avgSpeedKmh = 0f,
+                totalHarshBrakes = 0,
+                clusterAvgKmpl = null,
+            )
+        }
+        val cluster = rides.mapNotNull { it.clusterAvgKmpl }.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+        return PerformanceSummary(
+            rideCount = rides.size,
+            totalDistanceKm = rides.sumOf { it.distanceKm.toDouble() }.toFloat(),
+            totalDurationSec = rides.sumOf { it.durationSec },
+            estFuelLiters = rides.sumOf { it.estimatedFuelLiters.toDouble() }.toFloat(),
+            estCostInr = rides.sumOf { it.estimatedCostInr.toDouble() }.toFloat(),
+            avgEcoScore = rides.map { it.ecoScore.toDouble() }.average().roundToInt(),
+            bestEcoScore = rides.maxOf { it.ecoScore },
+            topSpeedKmh = rides.maxOf { it.topSpeedKmh },
+            avgSpeedKmh = rides.map { it.avgSpeedKmh.toDouble() }.average().toFloat(),
+            totalHarshBrakes = rides.sumOf { it.harshBrakeCount },
+            clusterAvgKmpl = cluster,
+        )
+    }
+
+    /**
+     * Fuel spend per calendar month (newest first), joining fuel fills with
+     * the distance ridden in the same month for an estimated km/L.
+     */
+    fun monthlyFuelSummary(
+        refills: List<RefillEntity>,
+        rides: List<RideSessionEntity>,
+    ): List<MonthlyFuelSummary> {
+        if (refills.isEmpty() && rides.isEmpty()) return emptyList()
+        val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        val byMonth = linkedMapOf<String, Triple<MutableList<RefillEntity>, Float, Int>>()
+        fun bucket(key: String) = byMonth.getOrPut(key) { Triple(mutableListOf(), 0f, 0) }
+        for (r in refills) {
+            val b = bucket(monthFmt.format(Date(r.timestamp)))
+            b.first.add(r)
+        }
+        for (s in rides) {
+            val key = monthFmt.format(Date(s.startTimeMs))
+            val cur = bucket(key)
+            byMonth[key] = Triple(cur.first, cur.second + s.distanceKm, cur.third + s.durationSec)
+        }
+        return byMonth.entries.sortedByDescending { it.key }.map { (key, v) ->
+            val liters = v.first.sumOf { it.liters.toDouble() }.toFloat()
+            val cost = v.first.sumOf { it.costInr.toDouble() }.toFloat()
+            val km = v.second
+            MonthlyFuelSummary(
+                monthKey = key,
+                fills = v.first.size,
+                liters = liters,
+                costInr = cost,
+                distanceKm = km,
+                mileageKmL = if (liters > 0f && km > 0f) km / liters else null,
+            )
+        }
+    }
+
+    /** Human-readable reason a fill-up form cannot be saved yet, or null when valid. */
+    fun validateRefillInput(odometerKm: Float?, liters: Float?, costInr: Float?): String? = when {
+        odometerKm == null || odometerKm <= 0f || odometerKm.isNaN() ->
+            "Enter a valid odometer reading (km)"
+        liters == null || liters <= 0f || liters > 10f || liters.isNaN() ->
+            "Enter fuel amount between 0.1 and 10 litres"
+        costInr == null || costInr < 0f || costInr.isNaN() ->
+            "Enter a valid cost (₹)"
+        else -> null
+    }
+
+    /**
+     * Consistency checks over the fill-up log. Shown in the fuel report so a
+     * typo is visible instead of silently skewing mileage.
+     */
+    fun refillWarnings(chronologicalRefills: List<RefillEntity>): List<String> {
+        val issues = mutableListOf<String>()
+        val sorted = chronologicalRefills.sortedBy { it.timestamp }
+        for (i in 1 until sorted.size) {
+            val prev = sorted[i - 1]
+            val cur = sorted[i]
+            if (cur.odometerKm <= prev.odometerKm) {
+                issues.add("Odometer does not increase between fills on fill #${i} and #${i + 1}")
+            }
+            if (cur.timestamp == prev.timestamp) {
+                issues.add("Two fill-ups share the same timestamp")
+            }
+        }
+        if (sorted.any { it.liters <= 0f }) issues.add("A fill-up has zero or negative litres")
+        if (sorted.any { it.liters > TANK_LITERS }) {
+            issues.add("A fill-up is larger than the ${String.format(Locale.US, "%.1f", TANK_LITERS)} L tank")
+        }
+        return issues.distinct()
     }
 
     /**

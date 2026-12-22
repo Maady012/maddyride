@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import dev.tvsopen.log.Log
 import dev.tvsopen.prefs.RidePrefs
+import dev.tvsopen.session.LastTelemetryStore
 import dev.tvsopen.session.Session
 import java.io.File
 
@@ -42,6 +43,7 @@ class TvsApp : Application() {
         // process is started from boot or companion presence.
         Session.attachRideLog(this)
         Session.loadParked(this)
+        Session.loadLastTelemetry(this)
         // Restore the riding state so the toggle reflects what survived a
         // restart rather than silently reverting to off.
         Session.setRideMode(RidePrefs.load(this).rideMode)
@@ -61,8 +63,24 @@ class TvsApp : Application() {
         }
 
         appScope.launch {
+            var lastSavedSig = ""
+            var lastSavedAt = 0L
             Session.telemetry.collect { t ->
-                val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else System.currentTimeMillis()
+                // Persist the last known values for the offline dashboard.
+                // Throttled: frames arrive many times a second, prefs writes
+                // should be rare, and a value change still goes out promptly.
+                val wallNow = System.currentTimeMillis()
+                if (t.lastFrameAt > 0L) {
+                    val sig = LastTelemetryStore.signature(t)
+                    val due = wallNow - lastSavedAt >= 5_000L &&
+                        (sig != lastSavedSig || wallNow - lastSavedAt >= 30_000L)
+                    if (due) {
+                        LastTelemetryStore.save(this@TvsApp, t)
+                        lastSavedSig = sig
+                        lastSavedAt = wallNow
+                    }
+                }
+                val nowMs = if (t.lastFrameAt > 0L) t.lastFrameAt else wallNow
                 val connected = Session.connection.value.state == ConnectionState.CONNECTED
 
                 // Always capture cluster telemetry (battery, temp, fuel, rpm, etc.)
@@ -95,6 +113,13 @@ class TvsApp : Application() {
             Session.connection.collect { conn ->
                 if (conn.state != ConnectionState.CONNECTED && rideTracker.activeRideStartMs != null) {
                     rideTracker.finalizeRide(avgMileageKmL = currentAvgMileage())
+                }
+                // On every drop, save the final values immediately so the
+                // offline dashboard has the freshest reading, even if the
+                // throttled periodic save above did not fire yet.
+                if (conn.state != ConnectionState.CONNECTED) {
+                    val t = Session.telemetry.value
+                    if (t.lastFrameAt > 0L) LastTelemetryStore.save(this@TvsApp, t)
                 }
             }
         }

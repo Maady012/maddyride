@@ -17,15 +17,15 @@ class AnalyticsCalculatorTest {
     @Test
     fun triggersOnMoreThan2BarJumpAfter45s() {
         val detector = FuelJumpDetector()
-        assertNull(detector.onSample(2, 25f, 25f, 1000f, 0L))
-        assertNull(detector.onSample(2, 25f, 25f, 1001f, 46_000L))
-        assertNull(detector.onSample(6, 75f, 25f, 1010f, 46_500L))
-        val refill = detector.onSample(6, 75f, 25f, 1011f, 93_000L)
+        assertNull(detector.onSample(2, 33.3f, 25f, 1000f, 0L))
+        assertNull(detector.onSample(2, 33.3f, 25f, 1001f, 46_000L))
+        assertNull(detector.onSample(6, 100f, 25f, 1010f, 46_500L))
+        val refill = detector.onSample(6, 100f, 25f, 1011f, 93_000L)
         assertNotNull(refill)
         assertTrue(refill!!.isAutoDetected)
         assertFalse(refill.isConfirmed)
         assertFalse(refill.isFullTank)
-        assertEquals(2.5f, refill.liters, 0.01f)
+        assertEquals(3.4f, refill.liters, 0.01f)
     }
 
     @Test

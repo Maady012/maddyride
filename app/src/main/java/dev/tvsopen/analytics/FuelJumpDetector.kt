@@ -9,10 +9,11 @@ class FuelJumpDetector(
     private val dao: AnalyticsDao? = null
 ) {
     companion object {
-        const val TANK_CAPACITY_LITERS = 5.0f
-        const val TOTAL_BARS = 8
-        const val LITERS_PER_BAR = 0.625f
-        const val PCT_PER_BAR = 12.5f
+        // Jupiter 125 cluster: six-bar gauge, 5.1 L tank (TVS manual).
+        const val TANK_CAPACITY_LITERS = 5.1f
+        const val TOTAL_BARS = 6
+        const val LITERS_PER_BAR = 0.85f
+        const val PCT_PER_BAR = 100f / 6f
         const val STABLE_DURATION_MS = 45_000L
         const val MIN_SPEED_KMH = 5.0f
         private const val PREFS = "fuel_jump_prefs"

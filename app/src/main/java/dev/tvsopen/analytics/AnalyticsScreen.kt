@@ -35,6 +35,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tvsopen.session.Session
 import dev.tvsopen.session.Telemetry
+import dev.tvsopen.session.formatLastUpdated
+import dev.tvsopen.transport.ConnectionState
+import dev.tvsopen.ui.rememberNowTick
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -53,7 +56,6 @@ private val EcoGreen = Color(0xFF22C55E)
 private val PowerOrange = Color(0xFFF59E0B)
 private val TextMuted = Color(0xFF9CA3AF)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsScreen() {
     val ctx = LocalContext.current
@@ -62,7 +64,11 @@ fun AnalyticsScreen() {
     val dao = remember { db.dao() }
 
     val telemetry by Session.telemetry.collectAsState()
-    val isConnected = telemetry.odometerKm != null || telemetry.fuelBars != null
+    val connection by Session.connection.collectAsState()
+    val isConnected = connection.state == ConnectionState.CONNECTED
+    val nowMs = rememberNowTick()
+    val live = isConnected && telemetry.isFresh(nowMs)
+    val lastKnownAt = telemetry.lastFrameAt
 
     val refills by dao.observeAllRefills().collectAsState(initial = emptyList())
     val unconfirmed by dao.observeUnconfirmedRefills().collectAsState(initial = emptyList())
@@ -79,10 +85,15 @@ fun AnalyticsScreen() {
     var syncStatus by remember(cloudState.status) { mutableStateOf(if (cloudState.isSignedIn) cloudState.status else AnalyticsBackupManager.getSyncStatus(ctx)) }
     var showLogSheet by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var showFuelReport by remember { mutableStateOf(false) }
     var showTipsDialog by remember { mutableStateOf(false) }
     var showTelematicsDialog by remember { mutableStateOf(false) }
     var confirmTarget by remember { mutableStateOf<RefillEntity?>(null) }
     var selectedRideId by remember { mutableStateOf<Long?>(null) }
+    if (showFuelReport) {
+        FuelReportScreen(onBack = { showFuelReport = false })
+        return
+    }
     if (selectedRideId != null) {
         RideDetailScreen(rideId = selectedRideId!!) { selectedRideId = null }
         return
@@ -113,9 +124,15 @@ fun AnalyticsScreen() {
     val chronoRefills = remember(refills) { refills.sortedBy { it.timestamp } }
     val segments = remember(chronoRefills) { AnalyticsCalculator.computeSegments(chronoRefills) }
     val avgMileage = remember(segments) { AnalyticsCalculator.weightedAvgMileage(segments) }
-    val effMileage = avgMileage ?: 45.0f
-    val fuelBars = telemetry.fuelBars ?: 0
-    val fuelPct = (fuelBars.coerceIn(0, Telemetry.FUEL_BAR_MAX) / Telemetry.FUEL_BAR_MAX.toFloat()) * 100f
+    val clusterMileage = telemetry.avgEconomyKmpl?.toFloat()
+    // Fill-up mileage is the real measure; the cluster's 0x19 economy is the
+    // fallback while there are not yet two fills to compare.
+    val displayMileage = avgMileage ?: clusterMileage
+    val effMileage = displayMileage ?: 45.0f
+    val fuelBarsRaw = telemetry.fuelBars
+    val hasFuel = fuelBarsRaw?.let { it in 0..Telemetry.FUEL_BAR_MAX } == true
+    val fuelBars = if (hasFuel) fuelBarsRaw!! else 0
+    val fuelPct = (fuelBars / Telemetry.FUEL_BAR_MAX.toFloat()) * 100f
     val tankLiters = AnalyticsCalculator.currentTankLiters(fuelPct)
     val estRange = AnalyticsCalculator.estRangeKm(fuelPct, effMileage).toInt()
     val projRefill = AnalyticsCalculator.projectedRefillKm(fuelPct, effMileage).toInt()
@@ -167,10 +184,14 @@ fun AnalyticsScreen() {
                 Text("Analytics", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (isConnected) EcoGreen else PowerOrange))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (live) EcoGreen else PowerOrange))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (isConnected) "Jupiter 125 • Connected" else "Jupiter 125 • Offline",
+                        when {
+                            live -> "Jupiter 125 • Connected"
+                            lastKnownAt > 0L -> "Jupiter 125 • Offline • last known ${formatLastUpdated(lastKnownAt, nowMs)}"
+                            else -> "Jupiter 125 • Offline"
+                        },
                         color = TextMuted,
                         fontSize = 12.sp,
                     )
@@ -209,24 +230,41 @@ fun AnalyticsScreen() {
                     Text("MILEAGE", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        avgMileage?.let { "${String.format(Locale.US, "%.1f", it)}" } ?: "—",
-                        color = if (avgMileage != null) EcoGreen else Color.White,
+                        displayMileage?.let { "${String.format(Locale.US, "%.1f", it)}" } ?: "—",
+                        color = if (displayMileage != null) EcoGreen else Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(if (avgMileage != null) "km/L" else "${refills.size} refills", color = TextMuted, fontSize = 11.sp)
+                    Text(
+                        when {
+                            avgMileage != null -> "km/L • fills"
+                            clusterMileage != null -> "km/L • cluster"
+                            else -> "${refills.size} refills"
+                        },
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                    )
                 }
                 Box(Modifier.width(1.dp).height(42.dp).background(CardBorder))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("EST. RANGE", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (fuelBars > 0) "$estRange" else "—",
+                        if (hasFuel) "~$estRange" else "—",
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(if (fuelBars > 0) "km • ${fuelPct.toInt()}%" else "Offline", color = TextMuted, fontSize = 11.sp)
+                    Text(
+                        when {
+                            hasFuel && !live -> "km • ${fuelPct.toInt()}% • last known"
+                            hasFuel -> "km • ${fuelPct.toInt()}%"
+                            lastKnownAt > 0L -> "no fuel reading"
+                            else -> "Offline"
+                        },
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                    )
                 }
                 Box(Modifier.width(1.dp).height(42.dp).background(CardBorder))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -273,12 +311,12 @@ fun AnalyticsScreen() {
             }
         }
 
-        // Fuel & Tank Card (clean, uncluttered)
+        // Fuel & Tank Card — tap anywhere for the detailed fuel report.
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = CardBg,
             border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clickable { showFuelReport = true },
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -290,7 +328,7 @@ fun AnalyticsScreen() {
                         Icon(Icons.Filled.LocalGasStation, null, tint = EcoGreen, modifier = Modifier.size(18.dp))
                         Column {
                             Text("Fuel & Tank", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text("${refills.size} logged fill-ups", color = TextMuted, fontSize = 11.sp)
+                            Text("${refills.size} fill-ups • tap for full report", color = TextMuted, fontSize = 11.sp)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -316,15 +354,20 @@ fun AnalyticsScreen() {
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            if (fuelBars > 0) "Tank: ${String.format(Locale.US, "%.1f", tankLiters)} / 5.0 L" else "Tank: — / 5.0 L",
+                            if (hasFuel) {
+                                "Tank: ${String.format(Locale.US, "%.1f", tankLiters)} / ${String.format(Locale.US, "%.1f", AnalyticsCalculator.TANK_LITERS)} L" +
+                                    if (!live) " (last known)" else ""
+                            } else {
+                                "Tank: — / ${String.format(Locale.US, "%.1f", AnalyticsCalculator.TANK_LITERS)} L"
+                            },
                             color = Color.White,
                             fontSize = 12.sp,
                         )
-                        Text(if (fuelBars > 0) "${fuelPct.toInt()}%" else "—", color = EcoGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (hasFuel) "${fuelPct.toInt()}%" else "—", color = EcoGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(6.dp))
                     Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(SubTileBg)) {
-                        if (fuelBars > 0) {
+                        if (hasFuel) {
                             Box(
                                 Modifier.fillMaxWidth((fuelPct / 100f).coerceIn(0.02f, 1f)).fillMaxHeight()
                                     .clip(RoundedCornerShape(4.dp))
@@ -351,7 +394,7 @@ fun AnalyticsScreen() {
                         fontSize = 12.sp,
                     )
                     Text(
-                        if (fuelBars > 0) "Refill ~${projRefill}km" else "Refill —",
+                        if (hasFuel) "Refill ~${projRefill}km" else "Refill —",
                         color = TextMuted,
                         fontSize = 12.sp,
                     )
@@ -525,17 +568,23 @@ fun AnalyticsScreen() {
     }
     if (showLogSheet) {
         LogFillUpSheet(
-            initialOdo = confirmTarget?.odometerKm ?: odoKm,
-            initialPreBars = confirmTarget?.preFillBars ?: fuelBars,
-            initialPostBars = confirmTarget?.postFillBars ?: fuelBars,
             existing = confirmTarget,
+            defaultOdoKm = odoKm,
+            defaultFuelBars = fuelBars,
             onDismiss = { showLogSheet = false },
             onSave = { entity ->
                 scope.launch {
-                    if (confirmTarget != null) dao.updateRefill(entity) else dao.insertRefill(entity)
+                    val prev = confirmTarget
+                    if (prev != null) dao.updateRefill(prev, entity) else dao.insertRefill(entity)
                     showLogSheet = false
                 }
-            }
+            },
+            onDelete = { entity ->
+                scope.launch {
+                    dao.deleteRefill(entity)
+                    showLogSheet = false
+                }
+            },
         )
     }
 
@@ -545,6 +594,11 @@ fun AnalyticsScreen() {
             onExport = { exportLauncher.launch("jupiter_analytics_backup.json") },
             onExportCsv = { csvExportLauncher.launch("TVS_Ride_Summary.csv") },
             onImport = { importLauncher.launch(arrayOf("application/json")) },
+            onEdit = { r ->
+                showHistoryDialog = false
+                confirmTarget = r
+                showLogSheet = true
+            },
             onDismiss = { showHistoryDialog = false }
         )
     }
@@ -660,74 +714,13 @@ private fun WeeklyBarChart(rides: List<RideSessionEntity>, todayEpoch: Long) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LogFillUpSheet(
-    initialOdo: Float,
-    initialPreBars: Int,
-    initialPostBars: Int,
-    existing: RefillEntity?,
-    onDismiss: () -> Unit,
-    onSave: (RefillEntity) -> Unit
-) {
-    var odoText by remember { mutableStateOf(if (initialOdo > 0f) initialOdo.toString() else "") }
-    var litersText by remember { mutableStateOf(existing?.liters?.toString() ?: String.format(Locale.US, "%.2f", max(0, initialPostBars - initialPreBars) * 0.625f)) }
-    var costText by remember { mutableStateOf(if ((existing?.costInr ?: 0f) > 0f) existing!!.costInr.toString() else "") }
-    var isFullTank by remember { mutableStateOf(existing?.isFullTank ?: false) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (existing != null) "Confirm Auto-Detected Refill" else "Log Fill-Up", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            OutlinedTextField(value = odoText, onValueChange = { odoText = it }, label = { Text("Odometer (km)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = litersText, onValueChange = { litersText = it }, label = { Text("Liters") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = costText, onValueChange = { costText = it }, label = { Text("Cost (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Full Tank", color = Color.White)
-                Switch(checked = isFullTank, onCheckedChange = { isFullTank = it })
-            }
-            Button(
-                onClick = {
-                    val odo = odoText.toFloatOrNull() ?: initialOdo
-                    val lit = litersText.toFloatOrNull() ?: 1.0f
-                    val cost = costText.toFloatOrNull() ?: 0f
-                    onSave(
-                        (existing ?: RefillEntity(
-                            timestamp = System.currentTimeMillis(),
-                            odometerKm = odo,
-                            liters = lit,
-                            costInr = cost,
-                            pricePerLiter = if (lit > 0f) cost / lit else 0f,
-                            preFillBars = initialPreBars,
-                            postFillBars = initialPostBars,
-                            preFillPct = initialPreBars * 12.5f,
-                            postFillPct = initialPostBars * 12.5f,
-                            isFullTank = isFullTank,
-                            isAutoDetected = false,
-                            isConfirmed = true
-                        )).copy(
-                            odometerKm = odo,
-                            liters = lit,
-                            costInr = cost,
-                            pricePerLiter = if (lit > 0f) cost / lit else 0f,
-                            isFullTank = isFullTank,
-                            isConfirmed = true
-                        )
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save Refill", color = Color.White) }
-            Spacer(Modifier.height(16.dp))
-        }
-    }
-}
-
 @Composable
 private fun HistoryAndBackupDialog(
     refills: List<RefillEntity>,
     onExport: () -> Unit,
     onExportCsv: () -> Unit,
     onImport: () -> Unit,
+    onEdit: (RefillEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
@@ -753,12 +746,21 @@ private fun HistoryAndBackupDialog(
                 ) {
                     Text("Export Monthly & Daily CSV (Excel)", color = Color.Black, fontWeight = FontWeight.SemiBold)
                 }
+                Text("Tap the pencil on a fill-up to edit it", color = TextMuted, fontSize = 11.sp)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(refills) { r ->
+                    items(refills, key = { it.id }) { r ->
                         Surface(shape = RoundedCornerShape(12.dp), color = SubTileBg, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("${fmt.format(Date(r.timestamp))} • ${if (r.isFullTank) "Full Tank" else "Partial (+${r.postFillBars - r.preFillBars} bars)"}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text("${String.format(Locale.US, "%.2f", r.liters)} L • ₹${r.costInr.toInt()} @ ${r.odometerKm.toInt()} km", color = TextMuted, fontSize = 12.sp)
+                            Row(
+                                Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${fmt.format(Date(r.timestamp))} • ${if (r.isFullTank) "Full Tank" else "Partial (+${r.postFillBars - r.preFillBars} bars)"}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("${String.format(Locale.US, "%.2f", r.liters)} L • ₹${r.costInr.toInt()} @ ${r.odometerKm.toInt()} km", color = TextMuted, fontSize = 12.sp)
+                                }
+                                IconButton(onClick = { onEdit(r) }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit fill-up", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }

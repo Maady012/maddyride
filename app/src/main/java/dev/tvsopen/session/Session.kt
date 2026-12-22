@@ -386,6 +386,23 @@ object Session {
         }
     }
 
+    /**
+     * Restore the last cluster snapshot saved before the process died, so the
+     * dashboard shows the last known odometer, fuel and economy while offline.
+     * Live frames that already arrived win over the saved copy.
+     */
+    fun loadLastTelemetry(context: Context) {
+        synchronized(lock) {
+            if (_telemetry.value.lastFrameAt > 0L) return
+            val saved = LastTelemetryStore.load(context) ?: return
+            _telemetry.value = saved.copy(
+                speedKmh = null,
+                engineRpm = null,
+                odometerAtConnectKm = null,
+            )
+        }
+    }
+
     fun reset() = synchronized(lock) {
         _telemetry.value = Telemetry()
         _hud.value = HudState()
@@ -447,7 +464,9 @@ object Session {
         val model = _connection.value.model
         val fuelLowNibble = DriverRegistry.forModel(model)
             .capabilities.fuelLowNibble
-        val fuelBarMax = if (model == VehicleModel.JUPITER_125) 8 else Telemetry.FUEL_BAR_MAX
+        // Six bars on the Jupiter 125 cluster (TVS manual); an out-of-range
+        // raw value like 7 is rejected rather than clamped to a full tank.
+        val fuelBarMax = Telemetry.FUEL_BAR_MAX
         // Publish first, then fold into the ride. The old `.also` ran before
         // the assignment, so every distance update was one frame stale and
         // the last frame of a short ride was never recorded.

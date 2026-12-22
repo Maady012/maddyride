@@ -4,6 +4,38 @@ Highlights only. Protocol evidence and open questions live in
 [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/NAVIGATION.md](docs/NAVIGATION.md)
 and [docs/CAPTURE.md](docs/CAPTURE.md).
 
+## v4.3.0 — 2026-12-22 (versionCode 54)
+
+- **Dashboard remembers the last scooter data while offline.** The last
+  cluster snapshot (odometer, fuel bars, top speed, average economy,
+  battery, engine mode, firmware, check-engine, timestamp) is saved to
+  disk while connected and restored when the app starts again. Overview
+  and Analytics now show those values with an "Offline — last known,
+  updated …" caption instead of a screen of dashes; current speed and RPM
+  still show `—` while disconnected. The Analytics connection pill uses
+  the real link state (it used to treat any telemetry as "connected"), and
+  mileage falls back to the cluster's 0x19 economy when fewer than two
+  fill-ups exist.
+- **Tap the Fuel & Tank card for a full Fuel & Performance report:**
+  live/last-known fuel level, estimated range and reserve range, real-world
+  mileage (best/worst/latest segment), fuel spend and cost per km,
+  efficiency trend chart, ride performance summary (rides, distance, eco
+  score, top speed, estimated fuel used/cost, harsh brakes), monthly fuel
+  summary per month, consistency warnings, and the full fill-up history.
+- **Edit or delete any logged fill-up.** Every fill-up row (in the Fuel
+  report and the History dialog) has Edit and Delete actions. The sheet
+  now edits date/time, odometer, litres, cost, full-tank flag, before/after
+  gauge bars and notes, validates inputs, shows the computed price per
+  litre, and recalculates mileage/segments immediately. Deletions and
+  re-keyed edits are tombstoned so Supabase sync cannot restore an old
+  copy.
+- **Six-bar fuel calibrations now applied everywhere.** Telemetry accepts
+  only 0–6 bars for every model (raw 7 is rejected, not clamped to full),
+  the auto-refill detector uses six bars and the 5.1 L Jupiter 125 tank,
+  and segment mileage is computed from recorded gauge bars instead of the
+  old 8-bar percentages. Fuel mapping remains PROVISIONAL until checked
+  against the live dash.
+
 ## v4.2.1 — 2026-12-22 (versionCode 53)
 
 Fixes for the three known issues found in the first v4.2.0 morning log:

@@ -11,7 +11,7 @@ import org.junit.Test
 class JupiterProtocolFixTest {
 
     @Test
-    fun jupiter125Allows8FuelBarsAndMapsEconomyStatusAndSideStand() {
+    fun jupiter125MapsFuelEconomyStatusAndSideStand() {
         val primary = DecodedFrame(
             startId = 0x5A,
             dataId = 0x10,
@@ -24,7 +24,7 @@ class JupiterProtocolFixTest {
             values = mapOf(
                 2 to 42L,
                 3 to 12345L,
-                6 to 0x28L,
+                6 to 0x26L,
                 8 to 1L,
             ),
             raw = ByteArray(20),
@@ -33,9 +33,9 @@ class JupiterProtocolFixTest {
             frame = primary,
             fuelLowNibble = true,
             nowMillis = 1000L,
-            fuelBarMax = 8,
+            fuelBarMax = Telemetry.FUEL_BAR_MAX,
         )
-        assertEquals(8, afterPrimary.fuelBars)
+        assertEquals(6, afterPrimary.fuelBars)
         assertEquals(1, afterPrimary.tripStatus)
         assertEquals(1234.5, afterPrimary.odometerKm!!, 0.01)
 
@@ -56,7 +56,7 @@ class JupiterProtocolFixTest {
             frame = service,
             fuelLowNibble = true,
             nowMillis = 2000L,
-            fuelBarMax = 8,
+            fuelBarMax = Telemetry.FUEL_BAR_MAX,
         )
         assertEquals(true, afterService.serviceDue)
         assertEquals(true, afterService.sideStandDown)

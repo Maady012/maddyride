@@ -28,24 +28,24 @@ class LiveTelemetryToAnalyticsTest {
         detector.onSampleAndPersist(2, 25f, 30f, 1000.0f, 1_000L)
         detector.onSampleAndPersist(2, 25f, 32f, 1000.4f, 47_000L)
 
-        // 2. Rider stops to refuel (0 km/h) -> fuel jumps to 7 bars (87.5%)
-        detector.onSampleAndPersist(7, 87.5f, 0f, 1000.4f, 60_000L)
+        // 2. Rider stops to refuel (0 km/h) -> fuel jumps to 6 bars (full, 100%)
+        detector.onSampleAndPersist(6, 100f, 0f, 1000.4f, 60_000L)
 
         // 3. Rider rides away (> 5 km/h) for 45s -> auto-detected refill is recorded in SQLite
-        detector.onSampleAndPersist(7, 87.5f, 28f, 1000.5f, 65_000L)
-        val recorded = detector.onSampleAndPersist(7, 87.5f, 35f, 1001.0f, 111_000L)
+        detector.onSampleAndPersist(6, 100f, 28f, 1000.5f, 65_000L)
+        val recorded = detector.onSampleAndPersist(6, 100f, 35f, 1001.0f, 111_000L)
 
         assertNotNull(recorded)
         val allAfterAuto = dao.observeAllRefills().first()
         assertEquals(1, allAfterAuto.size)
         assertEquals(2, allAfterAuto[0].preFillBars)
-        assertEquals(7, allAfterAuto[0].postFillBars)
-        assertEquals(3.125f, allAfterAuto[0].liters, 0.01f)
+        assertEquals(6, allAfterAuto[0].postFillBars)
+        assertEquals(3.4f, allAfterAuto[0].liters, 0.01f)
         assertTrue(allAfterAuto[0].isAutoDetected)
 
         // 4. Confirm refill and record a second refill after riding 140 km
         val confirmedFirst = allAfterAuto[0].copy(isConfirmed = true, costInr = 320f, pricePerLiter = 102.4f)
-        dao.updateRefill(confirmedFirst)
+        dao.updateRefill(allAfterAuto[0], confirmedFirst)
         dao.insertRefill(
             RefillEntity(
                 timestamp = 200_000L,
@@ -54,9 +54,9 @@ class LiveTelemetryToAnalyticsTest {
                 costInr = 307.2f,
                 pricePerLiter = 102.4f,
                 preFillBars = 2,
-                postFillBars = 7,
-                preFillPct = 25f,
-                postFillPct = 87.5f,
+                postFillBars = 6,
+                preFillPct = 33.33f,
+                postFillPct = 100f,
                 isFullTank = false,
                 isAutoDetected = false,
                 isConfirmed = true,
@@ -70,7 +70,7 @@ class LiveTelemetryToAnalyticsTest {
         val segments = AnalyticsCalculator.computeSegments(uiRefills.sortedBy { it.timestamp })
         val avgKmL = AnalyticsCalculator.weightedAvgMileage(segments)
         assertNotNull(avgKmL)
-        assertEquals(44.8f, avgKmL!!, 0.2f)
+        assertEquals(41.18f, avgKmL!!, 0.2f)
 
         val servicePred = AnalyticsCalculator.predictService(1141.0f, 35f)
         assertEquals(6000, servicePred.nextMilestoneKm)

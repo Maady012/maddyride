@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tvsopen.session.Telemetry
 import dev.tvsopen.session.Session
+import dev.tvsopen.session.formatLastUpdated
+import dev.tvsopen.transport.ConnectionState
 import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +84,11 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
     // frame, so a root collection recomposed the nav bar, Home and Log as well.
     // This screen is the only one showing these values.
     val telemetry by Session.telemetry.collectAsStateWithLifecycle()
+    val connection by Session.connection.collectAsStateWithLifecycle()
+    val nowMs = rememberNowTick()
+    val connected = connection.state == ConnectionState.CONNECTED
+    val live = connected && telemetry.isFresh(nowMs)
+    val hasLastKnown = telemetry.lastFrameAt > 0L
     Column(
         modifier
             .fillMaxSize()
@@ -91,7 +98,11 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(18.dp))
         Text("Vehicle Overview", style = MaterialTheme.typography.headlineLarge)
         Text(
-            "Live from the instrument cluster",
+            when {
+                live -> "Live from the instrument cluster"
+                hasLastKnown -> "Offline — last known data, updated ${formatLastUpdated(telemetry.lastFrameAt, nowMs)}"
+                else -> "Live from the instrument cluster"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -106,7 +117,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
             BigStat(
                 Modifier.weight(1f),
                 Icons.Filled.Speed,
-                telemetry.speedKmh?.toString() ?: "—",
+                (if (live) telemetry.speedKmh else null)?.toString() ?: "—",
                 "km/h",
                 "Current Speed",
                 LocalTilePalette.current.largeLeft,
@@ -114,7 +125,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
             BigStat(
                 Modifier.weight(1f),
                 Icons.Filled.Bolt,
-                telemetry.engineRpm?.toString() ?: "—",
+                (if (live) telemetry.engineRpm else null)?.toString() ?: "—",
                 "rpm",
                 // Not "Top RPM": this is the current engine speed from 0x10
                 // bytes 17-18.
@@ -145,7 +156,12 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("Fuel", LabelGap)
-        FuelGauge(telemetry.fuelBars)
+        FuelGauge(
+            bars = telemetry.fuelBars,
+            stale = hasLastKnown && !live,
+            updatedAt = telemetry.lastFrameAt,
+            nowMs = nowMs,
+        )
         AlertNotices()
 
         Spacer(Modifier.height(20.dp))
@@ -163,7 +179,7 @@ fun OverviewScreen(modifier: Modifier = Modifier) {
                 Icons.Filled.Route,
                 telemetry.connectedDistanceKm()
                     ?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
-                "This connection",
+                if (connected) "This connection" else "Last connection",
             )
         }
 
@@ -329,8 +345,16 @@ private fun DistanceStat(
  * bar so "no data" and "empty" cannot be confused.
  */
 @Composable
-private fun FuelGauge(bars: Int?) {
-    val filled = bars ?: 0
+private fun FuelGauge(
+    bars: Int?,
+    stale: Boolean = false,
+    updatedAt: Long = 0L,
+    nowMs: Long = System.currentTimeMillis(),
+) {
+    // A value outside 0..6 is not a bar count (seen raw 7 on an empty dash),
+    // so it is shown as unavailable instead of being clamped to full.
+    val usable = bars?.takeIf { it in 0..Telemetry.FUEL_BAR_MAX }
+    val filled = usable ?: 0
     Surface(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -349,7 +373,7 @@ private fun FuelGauge(bars: Int?) {
                 Spacer(Modifier.width(10.dp))
                 Row(
                     Modifier.weight(1f).semantics(mergeDescendants = true) {
-                        contentDescription = if (bars == null) "Fuel reading unavailable"
+                        contentDescription = if (usable == null) "Fuel reading unavailable"
                         else "Fuel $filled of ${Telemetry.FUEL_BAR_MAX} bars"
                     },
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -360,7 +384,7 @@ private fun FuelGauge(bars: Int?) {
                                 .weight(1f)
                                 .height(22.dp)
                                 .background(
-                                    if (bars != null && i < filled)
+                                    if (usable != null && i < filled)
                                         MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outline
                                         .copy(alpha = 0.35f),
@@ -382,8 +406,11 @@ private fun FuelGauge(bars: Int?) {
                 // a frame whose value is outside the six-bar gauge and so cannot
                 // be a bar count. Collapsing the third into the second would
                 // report a level the cluster never sent.
-                if (bars != null) "$filled of ${Telemetry.FUEL_BAR_MAX} bars"
-                else "No usable reading",
+                when {
+                    usable != null -> "$filled of ${Telemetry.FUEL_BAR_MAX} bars" +
+                        if (stale && updatedAt > 0L) " • last known (${formatLastUpdated(updatedAt, nowMs)})" else ""
+                    else -> "No usable reading"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

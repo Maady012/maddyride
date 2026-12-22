@@ -84,6 +84,10 @@ data class RideWithWaypoints(
     val waypoints: List<RideWaypointEntity>
 )
 
+/** Identity used by cloud merge: fill time + odometer (0.1 km). */
+internal fun RefillEntity.syncKey(): String =
+    "$timestamp:${(odometerKm * 10f).roundToLong()}"
+
 class AnalyticsDao(private val helper: AnalyticsDatabase) {
     private val refillsFlow = MutableStateFlow<List<RefillEntity>>(emptyList())
     private val ridesFlow = MutableStateFlow<List<RideSessionEntity>>(emptyList())
@@ -136,11 +140,30 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
         return id
     }
 
-    suspend fun updateRefill(refill: RefillEntity) {
+    /**
+     * Updates a fill-up. When the edit moves its timestamp or odometer, the
+     * old cloud-merge identity is tombstoned so a later sync does not pull
+     * the old copy back as a second fill-up.
+     */
+    suspend fun updateRefill(previous: RefillEntity?, refill: RefillEntity) {
         helper.writableDatabase.update("refills", refill.toCv(), "id=?", arrayOf(refill.id.toString()))
+        if (previous != null && previous.syncKey() != refill.syncKey()) {
+            helper.markRefillTombstone(previous)
+        }
         refresh()
         notifyMutated()
     }
+
+    /** Deletes a fill-up and tombstones its cloud identity so sync cannot restore it. */
+    suspend fun deleteRefill(refill: RefillEntity) {
+        helper.writableDatabase.delete("refills", "id=?", arrayOf(refill.id.toString()))
+        helper.markRefillTombstone(refill)
+        refresh()
+        notifyMutated()
+    }
+
+    fun isRefillTombstoned(refill: RefillEntity): Boolean =
+        helper.refillTombstones().contains(refill.syncKey())
 
     suspend fun insertRideSession(session: RideSessionEntity): Long {
         val id = helper.writableDatabase.insert("ride_sessions", null, session.toCv())
@@ -404,6 +427,18 @@ class AnalyticsDao(private val helper: AnalyticsDatabase) {
 }
 
 class AnalyticsDatabase(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "jupiter_analytics.db", null, 2) {
+    private val tombstonePrefs =
+        ctx.applicationContext.getSharedPreferences("tvsride_refill_tombstones", Context.MODE_PRIVATE)
+
+    fun markRefillTombstone(refill: RefillEntity) {
+        val cur = refillTombstones()
+        cur.add(refill.syncKey())
+        tombstonePrefs.edit().putStringSet("keys", cur).apply()
+    }
+
+    fun refillTombstones(): MutableSet<String> =
+        HashSet(tombstonePrefs.getStringSet("keys", emptySet()) ?: emptySet())
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)

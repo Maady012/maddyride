@@ -211,8 +211,12 @@ object SupabaseCloudSync {
                 remoteResult.snapshot
             }
 
-            val merged = if (remote != null) {
-                CloudSnapshotCodec.merge(local, remote)
+            val filteredRemote = remote?.let { snapshot ->
+                // Deleted or re-keyed fills must not come back from the cloud.
+                snapshot.copy(refills = snapshot.refills.filterNot { dao.isRefillTombstoned(it) })
+            }
+            val merged = if (filteredRemote != null) {
+                CloudSnapshotCodec.merge(local, filteredRemote)
             } else {
                 local
             }
